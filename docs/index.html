@@ -1,0 +1,3644 @@
+<!doctype html>
+<html lang="en" class="dark scroll-smooth">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RIPSOUND — Interactive Web Audio Pipeline Demo</title>
+    <meta
+      id="meta-description"
+      name="description"
+      content="Interactive demo of RIPSOUND — a web audio transcoding and metadata pipeline for resolving public playlists, transcoding HLS streams to 320 kbps MP3 via FFmpeg, embedding ID3v2 tags, and batch ZIP archiving."
+    />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
+              display: ["Space Grotesk", "Inter", "sans-serif"],
+              mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "monospace"],
+            },
+            keyframes: {
+              eq1: { "0%, 100%": { height: "35%" }, "50%": { height: "100%" } },
+              eq2: { "0%, 100%": { height: "90%" }, "50%": { height: "25%" } },
+              eq3: { "0%, 100%": { height: "50%" }, "50%": { height: "95%" } },
+              fadeUp: {
+                "0%": { opacity: "0", transform: "translateY(10px)" },
+                "100%": { opacity: "1", transform: "translateY(0)" },
+              },
+            },
+            animation: {
+              eq1: "eq1 0.75s ease-in-out infinite",
+              eq2: "eq2 0.6s ease-in-out infinite",
+              eq3: "eq3 0.85s ease-in-out infinite",
+              fadeUp: "fadeUp 0.3s ease-out both",
+            },
+          },
+        },
+      };
+    </script>
+
+    <style>
+      ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      ::-webkit-scrollbar-track {
+        background: #050505;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: #1f1f23;
+        border-radius: 4px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: #ea580c;
+      }
+      body {
+        background-color: #050505;
+        color: #f4f4f5;
+        text-rendering: optimizeLegibility;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+      .custom-scrollbar::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      .custom-scrollbar::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      .custom-scrollbar::-webkit-scrollbar-thumb {
+        background: #27272a;
+        border-radius: 999px;
+      }
+      .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+        background: #ea580c;
+      }
+      /* Range slider styling for player */
+      input[type="range"].rip-range {
+        -webkit-appearance: none;
+        appearance: none;
+        background: transparent;
+        cursor: pointer;
+      }
+      input[type="range"].rip-range::-webkit-slider-runnable-track {
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.14);
+      }
+      input[type="range"].rip-range::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 12px;
+        height: 12px;
+        border-radius: 999px;
+        background: #f97316;
+        margin-top: -4px;
+        box-shadow: 0 0 10px rgba(249, 115, 22, 0.7);
+      }
+      input[type="range"].rip-range::-moz-range-track {
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.14);
+      }
+      input[type="range"].rip-range::-moz-range-thumb {
+        width: 12px;
+        height: 12px;
+        border: none;
+        border-radius: 999px;
+        background: #f97316;
+        box-shadow: 0 0 10px rgba(249, 115, 22, 0.7);
+      }
+    </style>
+  </head>
+
+  <body class="bg-[#050505] text-zinc-100 font-sans selection:bg-orange-600/40 selection:text-white">
+    <div id="app" class="min-h-screen bg-[#050505] text-zinc-100 flex flex-col relative overflow-x-hidden pb-28">
+      <!-- Ambient background glows -->
+      <div class="fixed top-[-10%] right-[-5%] w-[520px] h-[520px] bg-orange-600/15 rounded-full blur-[130px] pointer-events-none z-0"></div>
+      <div class="fixed bottom-[-12%] left-[-6%] w-[620px] h-[620px] bg-indigo-900/15 rounded-full blur-[150px] pointer-events-none z-0"></div>
+
+      <!-- Slim Demo Banner -->
+      <div
+        id="demo-banner"
+        class="relative z-30 w-full bg-gradient-to-r from-orange-950/75 via-zinc-950/90 to-amber-950/70 border-b border-orange-500/25 backdrop-blur-md px-4 py-2"
+      >
+        <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
+          <div class="flex items-center gap-2 text-orange-100/95">
+            <span class="w-2 h-2 rounded-full bg-orange-500 shadow-[0_0_8px_#f97316] animate-pulse shrink-0"></span>
+            <span>
+              <strong id="banner-title" class="font-semibold text-orange-300">RIPSOUND Interactive Demo</strong>
+              <span id="banner-desc" class="text-zinc-300"> — stream resolution, FFmpeg HLS transcoding, and ID3v2 packaging are simulated locally in the browser</span>
+            </span>
+          </div>
+          <div class="flex items-center gap-1.5 text-[10px] font-mono text-zinc-400">
+            <button
+              id="banner-preset-playlist"
+              type="button"
+              onclick="window.RIP.loadPreset('playlist')"
+              class="px-2 py-0.5 rounded-md bg-white/5 hover:bg-orange-500/20 hover:text-orange-200 border border-white/10 transition cursor-pointer"
+            >
+              Playlist
+            </button>
+            <button
+              id="banner-preset-single"
+              type="button"
+              onclick="window.RIP.loadPreset('single')"
+              class="px-2 py-0.5 rounded-md bg-white/5 hover:bg-orange-500/20 hover:text-orange-200 border border-white/10 transition cursor-pointer"
+            >
+              Track
+            </button>
+            <button
+              id="banner-preset-likes"
+              type="button"
+              onclick="window.RIP.loadPreset('likes')"
+              class="px-2 py-0.5 rounded-md bg-white/5 hover:bg-indigo-500/20 hover:text-indigo-200 border border-white/10 transition cursor-pointer"
+            >
+              Likes
+            </button>
+            <button
+              id="banner-preset-search"
+              type="button"
+              onclick="window.RIP.loadPreset('search')"
+              class="px-2 py-0.5 rounded-md bg-white/5 hover:bg-amber-500/20 hover:text-amber-200 border border-white/10 transition cursor-pointer"
+            >
+              Search
+            </button>
+            <div
+              class="inline-flex items-center rounded-md bg-black/50 border border-white/15 p-0.5 ml-1"
+              role="group"
+              aria-label="Language switch"
+            >
+              <button
+                id="lang-btn-en"
+                type="button"
+                onclick="window.RIP.setLang('en')"
+                class="px-2 py-0.5 rounded bg-orange-600 text-white font-bold transition cursor-pointer"
+              >
+                EN
+              </button>
+              <button
+                id="lang-btn-ru"
+                type="button"
+                onclick="window.RIP.setLang('ru')"
+                class="px-2 py-0.5 rounded text-zinc-400 hover:text-white transition cursor-pointer"
+              >
+                RU
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Navigation -->
+      <nav
+        id="header-nav"
+        class="relative z-20 flex flex-col sm:flex-row items-center justify-between px-6 sm:px-12 py-5 gap-4 border-b border-white/5 bg-black/45 backdrop-blur-lg"
+      >
+        <button
+          type="button"
+          onclick="window.RIP.loadPreset('playlist')"
+          class="flex items-center gap-3 select-none cursor-pointer group"
+        >
+          <div class="w-10 h-10 bg-gradient-to-br from-orange-500 to-orange-700 rounded-lg flex items-center justify-center shadow-lg shadow-orange-500/25 group-hover:scale-105 transition">
+            <svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+            </svg>
+          </div>
+          <div class="text-left">
+            <div class="flex items-center gap-2">
+              <span class="text-xl font-bold tracking-tight font-display uppercase bg-gradient-to-r from-white to-zinc-400 bg-clip-text text-transparent">
+                RIPSOUND
+              </span>
+              <span class="text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-orange-500/15 border border-orange-500/30 text-orange-400">
+                CloudRip
+              </span>
+            </div>
+          </div>
+        </button>
+
+        <div class="flex flex-wrap items-center justify-center gap-6 sm:gap-8 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+          <button
+            id="nav-url-tab"
+            type="button"
+            onclick="window.RIP.setMode('url')"
+            class="hover:text-white pb-1 transition-colors cursor-pointer"
+          >
+            Pipeline
+          </button>
+          <button
+            id="nav-search-tab"
+            type="button"
+            onclick="window.RIP.setMode('search')"
+            class="hover:text-white pb-1 transition-colors cursor-pointer"
+          >
+            Catalog Search
+          </button>
+          <a
+            id="nav-queue-link"
+            href="#queue-section"
+            class="hidden text-orange-400 hover:text-orange-300 pb-1 transition-colors"
+          >
+            Queue (0)
+          </a>
+          <a id="nav-history-link" href="#history-section" class="hover:text-white pb-1 transition-colors">History</a>
+          <a id="nav-guide-link" href="#instructions" class="hover:text-white pb-1 transition-colors">Guide</a>
+        </div>
+      </nav>
+
+      <!-- Main Content -->
+      <main class="flex-1 w-full max-w-5xl mx-auto px-4 py-7 flex flex-col justify-start relative z-10">
+        <!-- Hero -->
+        <div class="text-center mb-6 space-y-2.5">
+          <h1
+            id="hero-title"
+            class="text-4xl sm:text-5xl font-extrabold tracking-tighter bg-clip-text text-transparent bg-gradient-to-b from-white to-zinc-400 font-display"
+          >
+            Audio Pipeline.
+          </h1>
+          <p id="hero-subtitle" class="text-zinc-400 text-sm sm:text-base max-w-xl mx-auto">
+            Process public tracks, playlists, and audio streams into tagged 320 kbps MP3 archives via FFmpeg.
+          </p>
+        </div>
+
+        <!-- Mode Switcher & Search / URL Form -->
+        <div class="w-full mb-7">
+          <div class="flex items-center justify-center gap-2 mb-3.5">
+            <button
+              id="mode-btn-url"
+              type="button"
+              onclick="window.RIP.setMode('url')"
+              class="px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition flex items-center gap-2 cursor-pointer"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+              </svg>
+              <span id="mode-btn-url-label">By Stream URL</span>
+            </button>
+            <button
+              id="mode-btn-search"
+              type="button"
+              onclick="window.RIP.setMode('search')"
+              class="px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition flex items-center gap-2 cursor-pointer"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <circle cx="11" cy="11" r="8" />
+                <path stroke-linecap="round" d="m21 21-4.3-4.3" />
+              </svg>
+              <span id="mode-btn-search-label">Catalog Search</span>
+            </button>
+          </div>
+
+          <form id="main-search-form" onsubmit="window.RIP.handleMainSubmit(event)">
+            <div class="p-1.5 bg-white/5 backdrop-blur-2xl rounded-2xl border border-white/10 flex flex-col md:flex-row items-center gap-2 shadow-2xl transition-all duration-300 focus-within:border-orange-500/45 focus-within:ring-4 focus-within:ring-orange-500/10">
+              <div class="relative flex-1 w-full flex items-center">
+                <div class="absolute left-4 text-zinc-500 pointer-events-none">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <circle cx="11" cy="11" r="8" />
+                    <path stroke-linecap="round" d="m21 21-4.3-4.3" />
+                  </svg>
+                </div>
+
+                <input
+                  id="main-input"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="Paste a public SoundCloud or YouTube track, playlist, or likes URL..."
+                  oninput="window.RIP.handleInputChange(this.value)"
+                  class="w-full bg-transparent pl-12 pr-24 py-4 outline-none text-zinc-100 placeholder:text-zinc-600 font-medium text-sm sm:text-base tracking-wide"
+                />
+
+                <div id="input-action-slot" class="absolute right-3 flex items-center gap-1.5"></div>
+              </div>
+
+              <button
+                id="main-submit-btn"
+                type="submit"
+                class="w-full md:w-auto bg-orange-600 hover:bg-orange-500 active:scale-95 text-white font-bold py-4 px-8 rounded-xl shadow-lg shadow-orange-600/25 hover:shadow-orange-600/40 disabled:bg-zinc-800 disabled:text-zinc-500 transition-all duration-200 text-sm uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shrink-0"
+              >
+                <span id="submit-btn-label">Resolve</span>
+                <svg id="submit-btn-arrow" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-7-7 7 7-7 7" />
+                </svg>
+              </button>
+            </div>
+          </form>
+
+          <!-- Quick Demo Chips -->
+          <div class="mt-3.5 flex flex-wrap items-center justify-center gap-2 text-xs">
+            <span id="quick-chips-label" class="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mr-1">Sample inputs:</span>
+            <button
+              type="button"
+              onclick="window.RIP.loadPreset('playlist')"
+              class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-orange-500/15 border border-white/10 hover:border-orange-500/40 text-zinc-300 hover:text-orange-200 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-orange-500"></span>
+              <span id="chip-playlist">Playlist (6 tracks)</span>
+            </button>
+            <button
+              type="button"
+              onclick="window.RIP.loadPreset('single')"
+              class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-orange-500/15 border border-white/10 hover:border-orange-500/40 text-zinc-300 hover:text-orange-200 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+              <span id="chip-single">Single Track</span>
+            </button>
+            <button
+              type="button"
+              onclick="window.RIP.loadPreset('likes')"
+              class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-indigo-500/15 border border-white/10 hover:border-indigo-500/40 text-zinc-300 hover:text-indigo-200 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
+              <span id="chip-likes">Liked Collection (5)</span>
+            </button>
+            <button
+              type="button"
+              onclick="window.RIP.loadPreset('youtube')"
+              class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-red-500/15 border border-white/10 hover:border-red-500/40 text-zinc-300 hover:text-red-200 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-red-500"></span>
+              <span id="chip-youtube">Lo-Fi Stream</span>
+            </button>
+            <button
+              type="button"
+              onclick="window.RIP.loadPreset('search')"
+              class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-emerald-500/15 border border-white/10 hover:border-emerald-500/40 text-zinc-300 hover:text-emerald-200 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              <span id="chip-search">Search: Synthwave</span>
+            </button>
+          </div>
+
+          <!-- Error Box -->
+          <div id="error-box" class="hidden mt-4 bg-red-950/25 border border-red-500/25 rounded-xl p-4 flex gap-3 text-red-200 text-sm leading-relaxed"></div>
+        </div>
+
+        <!-- ZIP Packaging Progress Banner (shown when ZIP export is triggered) -->
+        <div id="zip-progress-root" class="hidden mb-7"></div>
+
+        <!-- Processing Queue Section (immediately visible when active) -->
+        <div id="queue-root"></div>
+
+        <!-- Dynamic Results Section (Loading / Track / Playlist / Likes / Search) -->
+        <div id="results-root"></div>
+
+        <!-- Lookup History Section -->
+        <div id="history-root"></div>
+
+        <!-- Pipeline Guide -->
+        <div id="instructions" class="border-t border-white/5 mt-14 pt-10 text-center text-zinc-500 text-xs">
+          <div class="flex justify-center items-center gap-1.5 mb-2.5 text-zinc-400 font-bold uppercase tracking-widest text-[11px] font-display">
+            <svg class="w-4 h-4 text-orange-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="10" />
+              <path stroke-linecap="round" d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+              <path stroke-linecap="round" d="M12 17h.01" />
+            </svg>
+            <span id="instructions-title">Pipeline Overview</span>
+          </div>
+          <p id="instructions-body" class="max-w-xl mx-auto leading-relaxed text-zinc-400 font-sans">
+            Paste a public
+            <a
+              href="https://soundcloud.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-orange-500 hover:text-orange-400 hover:underline font-bold"
+            >SoundCloud</a>
+            or YouTube URL for a <span class="text-zinc-200">single track</span>,
+            <span class="text-zinc-200">playlist (/sets/)</span>, or
+            <span class="text-zinc-200">public likes (/likes)</span>
+            — or switch to <span class="text-zinc-200">Catalog Search</span> to test sequential FFmpeg HLS → MP3 320 kbps queuing, ID3v2 tagging, stream fallback matching, and ZIP archiving.
+          </p>
+        </div>
+      </main>
+
+      <!-- Footer -->
+      <footer class="relative z-10 px-6 sm:px-12 py-6 border-t border-white/5 bg-black/40 backdrop-blur-lg flex flex-col md:flex-row items-center justify-between text-[10px] sm:text-xs font-semibold text-zinc-500 uppercase tracking-[0.2em] gap-4 text-center sm:text-left">
+        <div class="flex flex-col sm:flex-row gap-4 sm:gap-8 items-center">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
+            <span id="footer-engine-status">Engine status: Browser Simulation</span>
+          </div>
+          <div id="footer-queue-status" class="hidden flex items-center gap-2 text-orange-400/90"></div>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-4 sm:gap-6 items-center">
+          <span class="text-[10px] sm:text-xs text-zinc-500 opacity-75">© 2026 RIPSOUND • CloudRip</span>
+          <span class="hidden sm:inline text-zinc-800">|</span>
+          <span id="footer-edition" class="text-zinc-600">Web Audio Pipeline</span>
+        </div>
+      </footer>
+
+      <!-- Sticky Audio Player Bar -->
+      <div
+        id="player-bar"
+        class="fixed bottom-0 inset-x-0 z-40 bg-zinc-950/92 backdrop-blur-2xl border-t border-white/10 shadow-[0_-12px_40px_rgba(0,0,0,0.85)]"
+      >
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row items-center gap-3 sm:gap-5">
+          <!-- Track Info -->
+          <div class="flex items-center gap-3 w-full sm:w-64 shrink-0 min-w-0">
+            <div class="relative w-11 h-11 rounded-xl overflow-hidden border border-white/10 shrink-0 bg-zinc-900">
+              <img id="player-cover" src="" alt="" class="w-full h-full object-cover" />
+              <div
+                id="player-eq"
+                class="hidden absolute inset-0 bg-black/45 flex items-end justify-center gap-0.5 pb-1.5"
+              >
+                <span class="w-1 bg-orange-400 rounded-full animate-eq1"></span>
+                <span class="w-1 bg-orange-500 rounded-full animate-eq2"></span>
+                <span class="w-1 bg-amber-400 rounded-full animate-eq3"></span>
+              </div>
+            </div>
+            <div class="min-w-0 flex-1">
+              <p id="player-title" class="text-xs sm:text-sm font-bold text-white truncate">Select a track</p>
+              <p id="player-artist" class="text-[11px] text-zinc-400 truncate">Web Audio Synth Preview</p>
+            </div>
+            <span
+              id="player-synth-badge"
+              class="hidden sm:inline-flex text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-orange-500/15 border border-orange-500/30 text-orange-300 shrink-0"
+            >
+              320K
+            </span>
+          </div>
+
+          <!-- Controls & Scrubber -->
+          <div class="flex-1 w-full flex flex-col gap-1.5">
+            <div class="flex items-center justify-center gap-3">
+              <button
+                id="player-prev-btn"
+                type="button"
+                onclick="window.RIP.prevTrack()"
+                class="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/5 transition cursor-pointer"
+                title="Previous track"
+              >
+                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" />
+                </svg>
+              </button>
+
+              <button
+                id="player-play-btn"
+                type="button"
+                onclick="window.RIP.togglePlay()"
+                class="w-9 h-9 rounded-full bg-orange-600 hover:bg-orange-500 active:scale-95 text-white flex items-center justify-center shadow-lg shadow-orange-600/30 transition cursor-pointer"
+                title="Play / Pause"
+              >
+                <svg id="player-icon-play" class="w-4 h-4 translate-x-0.5" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+                <svg id="player-icon-pause" class="hidden w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+                </svg>
+              </button>
+
+              <button
+                id="player-next-btn"
+                type="button"
+                onclick="window.RIP.nextTrack()"
+                class="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/5 transition cursor-pointer"
+                title="Next track"
+              >
+                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+                </svg>
+              </button>
+
+              <div class="flex-1 flex items-center gap-2.5 max-w-xl ml-1">
+                <span id="player-time-current" class="text-[10px] font-mono text-zinc-400 w-9 text-right">0:00</span>
+                <input
+                  id="player-scrub"
+                  type="range"
+                  min="0"
+                  max="100"
+                  value="0"
+                  step="0.2"
+                  oninput="window.RIP.seekAudio(this.value)"
+                  class="rip-range flex-1"
+                  aria-label="Playback position"
+                />
+                <span id="player-time-total" class="text-[10px] font-mono text-zinc-500 w-9">0:00</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Volume & Quick Queue Action -->
+          <div class="hidden md:flex items-center gap-3 w-52 justify-end shrink-0">
+            <button
+              id="player-mute-btn"
+              type="button"
+              onclick="window.RIP.toggleMute()"
+              class="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/5 transition cursor-pointer"
+              title="Mute / Unmute (Web Audio Synth)"
+            >
+              <svg id="vol-icon-on" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" />
+              </svg>
+              <svg id="vol-icon-off" class="hidden w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="m23 9-6 6m0-6 6 6" />
+              </svg>
+            </button>
+            <input
+              id="player-volume"
+              type="range"
+              min="0"
+              max="100"
+              value="38"
+              oninput="window.RIP.setVolume(this.value)"
+              class="rip-range w-20"
+              aria-label="Volume"
+            />
+            <button
+              id="player-mp3-btn"
+              type="button"
+              onclick="window.RIP.enqueueCurrentPlayerTrack()"
+              class="px-2.5 py-1.5 rounded-lg bg-orange-600/20 hover:bg-orange-600 border border-orange-500/30 text-orange-300 hover:text-white text-[10px] font-bold uppercase tracking-wider transition cursor-pointer"
+              title="Queue current track for MP3 transcoding"
+            >
+              MP3
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Floating Toast Notification (positioned cleanly above player bar) -->
+      <div id="toast-root" class="fixed bottom-24 right-5 z-50 pointer-events-none"></div>
+
+      <!-- Alternatives Modal -->
+      <div id="alt-modal-root"></div>
+    </div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        // ------------------------------------------------------------
+        // Bilingual Dictionary (EN default, RU supported)
+        // ------------------------------------------------------------
+        var I18N = {
+          en: {
+            docTitle: "RIPSOUND — Interactive Web Audio Pipeline Demo",
+            metaDesc:
+              "Interactive demo of RIPSOUND — a web audio transcoding and metadata pipeline for resolving public playlists, transcoding HLS streams to 320 kbps MP3 via FFmpeg, embedding ID3v2 tags, and batch ZIP archiving.",
+            bannerTitle: "RIPSOUND Interactive Demo",
+            bannerDesc:
+              " — stream resolution, FFmpeg HLS transcoding, and ID3v2 packaging are simulated locally in the browser",
+            presetPlaylist: "Playlist",
+            presetSingle: "Track",
+            presetLikes: "Likes",
+            presetSearch: "Search",
+            navPipeline: "Pipeline",
+            navSearch: "Catalog Search",
+            navQueue: "Queue ({count})",
+            navHistory: "History",
+            navGuide: "Guide",
+            heroTitle: "Audio Pipeline.",
+            heroSubtitle:
+              "Process public tracks, playlists, and audio streams into tagged 320 kbps MP3 archives via FFmpeg.",
+            modeUrl: "By Stream URL",
+            modeSearch: "Catalog Search",
+            placeholderUrl: "Paste a public SoundCloud or YouTube track, playlist, or likes URL...",
+            placeholderSearch: "Search by track title, artist, or genre (e.g. Synthwave, Lo-Fi, Orbit)...",
+            btnResolve: "Resolve",
+            btnSearch: "Search",
+            btnResolving: "Resolving...",
+            btnClear: "Clear",
+            btnPaste: "Paste",
+            btnPasteTitle: "Insert sample playlist URL",
+            quickLabel: "Sample inputs:",
+            chipPlaylist: "Playlist (6 tracks)",
+            chipSingle: "Single Track",
+            chipLikes: "Liked Collection (5)",
+            chipYoutube: "Lo-Fi Stream",
+            chipSearch: "Search: Synthwave",
+            errLabel: "Error:",
+            errEmptyInput: 'Please enter a SoundCloud / YouTube URL or switch to "Catalog Search".',
+            playlistDesc:
+              "Late-night analog synthwave, retrowave, and deep electronic demo collection for testing batch HLS transcoding and ID3v2 metadata embedding.",
+            likesDesc:
+              "Public liked tracks collection resolved via SoundCloud API v2 pagination. Select entries to queue MP3 320 kbps jobs or package a ZIP archive.",
+            historyTitle: "Recent Lookups",
+            historyClear: "Clear History",
+            historyRemove: "Remove",
+            historyPlaylistPrefix: "Playlist • {name}",
+            historyLikesTitle: "Liked tracks by {name}",
+            historyLikesSub: "Public liked collection",
+            guideTitle: "Pipeline Overview",
+            guideHtml:
+              'Paste a public <a href="https://soundcloud.com" target="_blank" rel="noopener noreferrer" class="text-orange-500 hover:text-orange-400 hover:underline font-bold">SoundCloud</a> or YouTube URL for a <span class="text-zinc-200">single track</span>, <span class="text-zinc-200">playlist (/sets/)</span>, or <span class="text-zinc-200">public likes (/likes)</span> — or switch to <span class="text-zinc-200">Catalog Search</span> to test sequential FFmpeg HLS → MP3 320 kbps queuing, ID3v2 tagging, stream fallback matching, and ZIP archiving.',
+            footerEngine: "Engine status: Browser Simulation",
+            footerQueue: "Active queue: {done}/{total}",
+            footerEdition: "Web Audio Pipeline",
+            playerSelectTrack: "Select a track",
+            playerPrev: "Previous track",
+            playerPlayPause: "Play / Pause",
+            playerNext: "Next track",
+            playerScrub: "Playback position",
+            playerMute: "Mute / Unmute (Web Audio Synth)",
+            playerVolume: "Volume",
+            playerQueueCurrent: "Queue current track for MP3 transcoding",
+            toastDefaultBadge: "Pipeline Started",
+            toastAltPrompt: "Need a different version?",
+            toastAltBtn: "Browse Variants",
+            toastClipboardBadge: "Demo Clipboard",
+            toastClipboardTitle: "Sample playlist URL inserted",
+            toastClipboardSub: 'Click "Resolve" to inspect the tracklist',
+            toastQueueBadge: "MP3 320 kbps Queue",
+            toastQueueSub: "Simulated FFmpeg HLS → MP3 + ID3v2 tagging",
+            toastNoSelBadge: "No Tracks Selected",
+            toastNoSelTitle: "Select at least one track using the checkboxes",
+            toastBatchBadge: "Batch Queue ({count})",
+            toastBatchTitle: "Queued {count} tracks for processing",
+            toastBatchSub: "Sequential FFmpeg HLS → MP3 320 kbps transcoding",
+            toastZipEmptyBadge: "ZIP Archive",
+            toastZipEmptyTitle: "Select at least one track to package",
+            toastZipReadyBadge: "ZIP Archive Ready",
+            toastZipReadySub: "{count} tracks • {size} MB • MP3 320k",
+            zipHeaderReady: "ZIP Archive Ready",
+            zipHeaderBusy: "Packaging ZIP Archive",
+            zipStageTranscoding: "Transcoding MP3 320 kbps + ID3v2...",
+            zipStageTagging: "Embedding cover art and ID3v2 tags ({idx}/{total})...",
+            zipStageCompressing: "Compressing ZIP archive (DEFLATE)...",
+            zipStageReady: "Archive ready (simulated browser export)",
+            zipDismiss: "Dismiss",
+            queueTitle: "Active Processing Queue ({done}/{total})",
+            queueSubtitle: "HLS → MP3 320 kbps + ID3v2 tagging with automated YouTube stream fallback.",
+            queuePause: "Pause",
+            queueStart: "Start",
+            queueClear: "Clear queue",
+            queueRemove: "Remove",
+            statusQueued: "Queued",
+            statusDone: "Done",
+            btnVariants: "Variants",
+            rowAltTitle: "Match alternative streams",
+            rowQueueTitle: "Queue MP3 320 kbps transcoding",
+            rowQueueBtn: "Queue",
+            rowSelectAria: "Select track {title}",
+            rowPreviewTitle: "Play preview",
+            loadingTitle: "Resolving stream metadata & playlist entries...",
+            loadingSub: "Fetching artwork, track durations, and 320 kbps transcoding targets",
+            searchHeading: "Catalog Search Results ({count})",
+            searchSub: "Click cover art for Web Audio preview or enqueue tracks for MP3 320 kbps transcoding",
+            searchEmpty: 'No tracks matched "{query}". Try "Synthwave", "Lo-Fi", or clear the search filter.',
+            filterAll: "All",
+            singleResolved: "Stream Resolved",
+            singleMetaReady: "Metadata Ready",
+            singlePlays: "{count} plays",
+            singleLikes: "{count} likes",
+            singleBtnWorking: "Transcoding... {pct}%",
+            singleBtnQueued: "Queued...",
+            singleBtnDone: "Completed • Re-run",
+            singleBtnIdle: "Transcode MP3",
+            singlePreview: "Preview",
+            singlePause: "Pause",
+            singleAltBanner: "Need a different master, radio edit, or fallback stream?",
+            singleAltBtn: "Browse Variants",
+            engineCardTitle: "Audio Pipeline",
+            engineRow1Sub: "Auto-transcoding + ID3v2",
+            engineRow2Sub: "Auto-match on preview-only streams",
+            engineOpenAlt: "Browse Alternative Streams",
+            listTagLikes: "Profile Likes",
+            listBadgeLikes: "Collection",
+            listBadgePlaylist: "Playlist",
+            listAuthorPrefix: "Artist: {name}",
+            listStatTracks: "Tracks",
+            listBtnBatch: "Queue MP3 Batch ({count})",
+            listBtnZip: "Package ZIP Archive ({count})",
+            listHeaderLikes: "Liked Collection Tracks",
+            listHeaderPlaylist: "Playlist Tracks",
+            listSelected: "Selected:",
+            listDeselectAll: "Deselect all",
+            listSelectAll: "Select all",
+            altBadge: "Stream Variants & Fallbacks",
+            altDefaultTitle: "Track Lookup",
+            altSubArtist: "Artist: {artist}",
+            altSubDefault: "Select a matching stream variant for transcoding",
+            altPlaceholder: "Refine title, artist, or mix version...",
+            altSearchBtn: "Search",
+            altQuickLabel: "Quick:",
+            altTabAll: "All ({count})",
+            altHint: 'Click "Export Variant" to transcode',
+            altLoadingTitle: "Matching stream variants across sources...",
+            altLoadingSub: "Scanning YouTube audio streams and SoundCloud entries",
+            altViews: "{count} views",
+            altBtnWorking: "Transcoding...",
+            altBtnExport: "Export Variant",
+            altNoticeDone: 'Simulated transcoding completed: "{title}" (MP3 320 kbps + ID3v2).',
+            altFooterNote: "Automatic ID3v2 metadata & cover art embedding • MP3 320k",
+            altClose: "Close",
+          },
+          ru: {
+            docTitle: "RIPSOUND — Интерактивное демо аудио-пайплайна",
+            metaDesc:
+              "Интерактивное демо RIPSOUND — веб-пайплайн разбора публичных плейлистов, конвертации HLS-потоков в MP3 320 kbps через FFmpeg, встраивания ID3v2-тегов и пакетной ZIP-архивации.",
+            bannerTitle: "Интерактивное демо RIPSOUND",
+            bannerDesc:
+              " — разбор потоков, транскодирование FFmpeg HLS и упаковка ID3v2 эмулируются локально в браузере",
+            presetPlaylist: "Плейлист",
+            presetSingle: "Трек",
+            presetLikes: "Лайки",
+            presetSearch: "Поиск",
+            navPipeline: "Пайплайн",
+            navSearch: "Поиск",
+            navQueue: "Очередь ({count})",
+            navHistory: "История",
+            navGuide: "Справка",
+            heroTitle: "Аудио-пайплайн.",
+            heroSubtitle:
+              "Интерактивный аудио-пайплайн: разбор потоков, конвертация HLS → MP3 320 kbps через FFmpeg и запись ID3v2-тегов.",
+            modeUrl: "По URL потока",
+            modeSearch: "Поиск по каталогу",
+            placeholderUrl: "Вставьте публичную ссылку на трек, плейлист или лайки SoundCloud / YouTube...",
+            placeholderSearch: "Поиск по названию трека, артисту или жанру (например: Synthwave, Lo-Fi, Orbit)...",
+            btnResolve: "Разобрать",
+            btnSearch: "Искать",
+            btnResolving: "Разбор...",
+            btnClear: "Очистить",
+            btnPaste: "Вставить",
+            btnPasteTitle: "Вставить демо-ссылку",
+            quickLabel: "Примеры потоков:",
+            chipPlaylist: "Плейлист (6 треков)",
+            chipSingle: "Одиночный трек",
+            chipLikes: "Коллекция лайков (5)",
+            chipYoutube: "Lo-Fi поток",
+            chipSearch: "Поиск: Synthwave",
+            errLabel: "Ошибка:",
+            errEmptyInput: "Пожалуйста, введите ссылку SoundCloud / YouTube или переключитесь на «Поиск по каталогу».",
+            playlistDesc:
+              "Демонстрационная подборка аналогового синтвейва, ретровейва и электроники для тестирования пакетного транскодирования HLS и записи ID3v2-тегов.",
+            likesDesc:
+              "Публичная коллекция понравившихся треков, полученная через пагинацию SoundCloud API v2. Выберите треки для очереди MP3 320 kbps или ZIP-архива.",
+            historyTitle: "История разборов",
+            historyClear: "Очистить",
+            historyRemove: "Убрать",
+            historyPlaylistPrefix: "Плейлист • {name}",
+            historyLikesTitle: "Лайки профиля {name}",
+            historyLikesSub: "Публичная коллекция треков",
+            guideTitle: "Как работает пайплайн",
+            guideHtml:
+              'Вставьте публичную ссылку <a href="https://soundcloud.com" target="_blank" rel="noopener noreferrer" class="text-orange-500 hover:text-orange-400 hover:underline font-bold">SoundCloud</a> или YouTube на <span class="text-zinc-200">трек</span>, <span class="text-zinc-200">плейлист (/sets/)</span> или <span class="text-zinc-200">публичные лайки (/likes)</span> — либо переключитесь на <span class="text-zinc-200">Поиск по каталогу</span>, чтобы протестировать последовательную очередь FFmpeg HLS → MP3 320 kbps, запись ID3v2-тегов, подбор альтернативных потоков и сборку ZIP-архива.',
+            footerEngine: "Статус движка: локальная симуляция",
+            footerQueue: "Активная очередь: {done}/{total}",
+            footerEdition: "Веб-аудио пайплайн",
+            playerSelectTrack: "Выберите трек",
+            playerPrev: "Предыдущий трек",
+            playerPlayPause: "Воспроизвести / Пауза",
+            playerNext: "Следующий трек",
+            playerScrub: "Позиция воспроизведения",
+            playerMute: "Вкл/Выкл звук (Web Audio Synth)",
+            playerVolume: "Громкость",
+            playerQueueCurrent: "Добавить текущий трек в очередь MP3",
+            toastDefaultBadge: "Обработка запущена",
+            toastAltPrompt: "Нужен другой вариант?",
+            toastAltBtn: "Выбрать вариант",
+            toastClipboardBadge: "Демо-буфер",
+            toastClipboardTitle: "Вставлена демо-ссылка на плейлист",
+            toastClipboardSub: "Нажмите «Разобрать», чтобы загрузить треклист",
+            toastQueueBadge: "Очередь MP3 320 kbps",
+            toastQueueSub: "Локальная эмуляция FFmpeg HLS → MP3 + ID3v2",
+            toastNoSelBadge: "Ничего не выбрано",
+            toastNoSelTitle: "Отметьте хотя бы один трек чекбоксом",
+            toastBatchBadge: "Пакетная очередь ({count})",
+            toastBatchTitle: "Добавлено треков в очередь: {count}",
+            toastBatchSub: "Последовательная конвертация в MP3 320 kbps",
+            toastZipEmptyBadge: "ZIP-архив",
+            toastZipEmptyTitle: "Выберите треки для упаковки в архив",
+            toastZipReadyBadge: "ZIP-архив готов",
+            toastZipReadySub: "{count} треков • {size} MB • MP3 320k",
+            zipHeaderReady: "ZIP-архив собран",
+            zipHeaderBusy: "Сборка ZIP-архива",
+            zipStageTranscoding: "Транскодирование MP3 320 kbps + ID3v2...",
+            zipStageTagging: "Встраивание обложек и ID3v2-тегов ({idx}/{total})...",
+            zipStageCompressing: "Сжатие ZIP-архива (DEFLATE)...",
+            zipStageReady: "Архив готов (эмуляция экспорта в браузере)",
+            zipDismiss: "Скрыть",
+            queueTitle: "Активная очередь обработки ({done}/{total})",
+            queueSubtitle: "Последовательная обработка HLS → MP3 320 kbps с записью ID3v2 и резервным поиском на YouTube.",
+            queuePause: "Пауза",
+            queueStart: "Запустить",
+            queueClear: "Очистить очередь",
+            queueRemove: "Убрать",
+            statusQueued: "В очереди",
+            statusDone: "Готово",
+            btnVariants: "Варианты",
+            rowAltTitle: "Найти альтернативные потоки",
+            rowQueueTitle: "Добавить в очередь MP3 320 kbps",
+            rowQueueBtn: "В очередь",
+            rowSelectAria: "Выбрать трек {title}",
+            rowPreviewTitle: "Воспроизвести превью",
+            loadingTitle: "Разбор метаданных и списка треков...",
+            loadingSub: "Получение метаданных, обложек и параметров потока 320 kbps",
+            searchHeading: "Результаты поиска по каталогу ({count})",
+            searchSub: "Нажмите на обложку для предпрослушивания или добавьте треки в очередь обработки",
+            searchEmpty: "По запросу «{query}» ничего не найдено. Попробуйте «Synthwave», «Lo-Fi» или очистите поиск.",
+            filterAll: "Все",
+            singleResolved: "Поток разобран",
+            singleMetaReady: "Метаданные готовы",
+            singlePlays: "{count} прослушиваний",
+            singleLikes: "{count} лайков",
+            singleBtnWorking: "Конвертация... {pct}%",
+            singleBtnQueued: "В очереди...",
+            singleBtnDone: "Готово • Повторить",
+            singleBtnIdle: "Конвертировать MP3",
+            singlePreview: "Превью",
+            singlePause: "Пауза",
+            singleAltBanner: "Нужна другая версия трека, ремастер или альтернативный поток?",
+            singleAltBtn: "Выбрать вариант",
+            engineCardTitle: "Аудио-пайплайн",
+            engineRow1Sub: "Авто-транскодирование + ID3v2",
+            engineRow2Sub: "Автоподбор при превью-потоках",
+            engineOpenAlt: "Открыть альтернативные потоки",
+            listTagLikes: "Лайки профиля",
+            listBadgeLikes: "Коллекция",
+            listBadgePlaylist: "Плейлист",
+            listAuthorPrefix: "Автор: {name}",
+            listStatTracks: "Треков",
+            listBtnBatch: "В очередь MP3 ({count})",
+            listBtnZip: "Собрать ZIP-архив ({count})",
+            listHeaderLikes: "Треки из коллекции лайков",
+            listHeaderPlaylist: "Содержимое плейлиста",
+            listSelected: "Выбрано:",
+            listDeselectAll: "Снять все",
+            listSelectAll: "Выбрать все",
+            altBadge: "Варианты и альтернативные потоки",
+            altDefaultTitle: "Поиск трека",
+            altSubArtist: "Исполнитель: {artist}",
+            altSubDefault: "Выберите подходящий поток для транскодирования",
+            altPlaceholder: "Уточните название, исполнителя или версию...",
+            altSearchBtn: "Искать",
+            altQuickLabel: "Фильтры:",
+            altTabAll: "Все ({count})",
+            altHint: "Нажмите «Выбрать вариант» для конвертации",
+            altLoadingTitle: "Поиск альтернативных потоков...",
+            altLoadingSub: "Сканирование аудиопотоков YouTube и каталога SoundCloud",
+            altViews: "{count} просмотров",
+            altBtnWorking: "Конвертация...",
+            altBtnExport: "Выбрать вариант",
+            altNoticeDone: "Демо-конвертация завершена: «{title}» (MP3 320 kbps + ID3v2).",
+            altFooterNote: "Автоматическое встраивание ID3v2-тегов и обложки • MP3 320k",
+            altClose: "Закрыть",
+          },
+        };
+
+        // ------------------------------------------------------------
+        // Helpers & SVG Artwork Generator (zero external image URLs)
+        // ------------------------------------------------------------
+        function esc(str) {
+          return String(str == null ? "" : str)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+        }
+
+        function tr(key, vars) {
+          var dict = I18N[state.lang] || I18N.en;
+          var text = dict[key] != null ? dict[key] : I18N.en[key] || key;
+          if (!vars) return text;
+          return text.replace(/\{(\w+)\}/g, function (_, k) {
+            return vars[k] != null ? String(vars[k]) : "";
+          });
+        }
+
+        function formatCount(num) {
+          if (!num) return "0";
+          if (num >= 1000000) return (num / 1000000).toFixed(1).replace(/\.0$/, "") + "M";
+          if (num >= 1000) return (num / 1000).toFixed(1).replace(/\.0$/, "") + "K";
+          return String(num);
+        }
+
+        function formatDuration(ms) {
+          if (!ms || ms < 0) return "0:00";
+          var totalSeconds = Math.floor(ms / 1000);
+          var minutes = Math.floor(totalSeconds / 60);
+          var seconds = totalSeconds % 60;
+          return minutes + ":" + (seconds < 10 ? "0" : "") + seconds;
+        }
+
+        function formatMB(bytes) {
+          return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+        }
+
+        function makeArtwork(opts) {
+          var c1 = opts.c1 || "#ea580c";
+          var c2 = opts.c2 || "#18181b";
+          var c3 = opts.c3 || "#fb923c";
+          var badge = opts.badge || "320K";
+          var style = opts.style || "synth";
+          var label = opts.label || "RIP";
+          var gid = "g" + Math.abs(opts.seed || 1);
+
+          var motif = "";
+          if (style === "synth") {
+            motif =
+              '<circle cx="160" cy="138" r="68" fill="url(#' + gid + 's)" />' +
+              '<rect x="60" y="134" width="200" height="5" fill="' + c2 + '" opacity="0.65" />' +
+              '<rect x="60" y="148" width="200" height="7" fill="' + c2 + '" opacity="0.75" />' +
+              '<rect x="60" y="164" width="200" height="9" fill="' + c2 + '" opacity="0.85" />' +
+              '<path d="M0 198 L320 198 L320 320 L0 320 Z" fill="' + c2 + '" opacity="0.88" />' +
+              '<path d="M0 218 H320 M0 242 H320 M0 272 H320 M160 198 L20 320 M160 198 L95 320 M160 198 L160 320 M160 198 L225 320 M160 198 L300 320" stroke="' + c3 + '" stroke-width="1.5" opacity="0.55" />';
+          } else if (style === "vinyl") {
+            motif =
+              '<circle cx="160" cy="160" r="108" fill="#09090b" stroke="' + c3 + '" stroke-opacity="0.35" stroke-width="2" />' +
+              '<circle cx="160" cy="160" r="88" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1.5" />' +
+              '<circle cx="160" cy="160" r="68" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1.5" />' +
+              '<circle cx="160" cy="160" r="46" fill="url(#' + gid + 's)" />' +
+              '<circle cx="160" cy="160" r="11" fill="#050505" stroke="#ffffff" stroke-opacity="0.3" stroke-width="2" />';
+          } else if (style === "wave") {
+            var bars = [34, 62, 95, 130, 88, 152, 118, 72, 140, 102, 64, 42];
+            var bx = 46;
+            for (var i = 0; i < bars.length; i++) {
+              var h = bars[i];
+              var y = 160 - h / 2;
+              motif +=
+                '<rect x="' + (bx + i * 20) + '" y="' + y + '" width="11" height="' + h + '" rx="5.5" fill="url(#' + gid + 's)" opacity="' + (0.65 + (i % 3) * 0.12) + '" />';
+            }
+          } else if (style === "orbit") {
+            motif =
+              '<ellipse cx="160" cy="160" rx="112" ry="42" transform="rotate(-24 160 160)" fill="none" stroke="' + c3 + '" stroke-width="2" stroke-opacity="0.55" />' +
+              '<ellipse cx="160" cy="160" rx="84" ry="84" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-opacity="0.14" stroke-dasharray="6 6" />' +
+              '<circle cx="160" cy="160" r="44" fill="url(#' + gid + 's)" />' +
+              '<circle cx="242" cy="122" r="10" fill="' + c3 + '" />';
+          } else if (style === "rain") {
+            motif =
+              '<rect x="44" y="64" width="232" height="192" rx="22" fill="#09090b" fill-opacity="0.48" stroke="#ffffff" stroke-opacity="0.14" />' +
+              '<path d="M84 96 L68 148 M122 86 L102 162 M164 94 L142 174 M206 88 L184 164 M242 102 L224 156" stroke="' + c3 + '" stroke-width="3" stroke-linecap="round" opacity="0.7" />' +
+              '<circle cx="160" cy="204" r="26" fill="url(#' + gid + 's)" opacity="0.9" />';
+          } else if (style === "prism") {
+            motif =
+              '<polygon points="160,52 262,238 58,238" fill="none" stroke="url(#' + gid + 's)" stroke-width="6" />' +
+              '<polygon points="160,96 226,216 94,216" fill="url(#' + gid + 's)" opacity="0.28" />' +
+              '<line x1="20" y1="168" x2="122" y2="152" stroke="#ffffff" stroke-width="2.5" stroke-opacity="0.7" />' +
+              '<line x1="196" y1="146" x2="300" y2="112" stroke="' + c3 + '" stroke-width="3.5" />' +
+              '<line x1="202" y1="158" x2="300" y2="156" stroke="' + c1 + '" stroke-width="3.5" />';
+          } else if (style === "avatar") {
+            motif =
+              '<circle cx="160" cy="130" r="56" fill="url(#' + gid + 's)" />' +
+              '<path d="M68 276 C68 214 108 196 160 196 C212 196 252 214 252 276" fill="url(#' + gid + 's)" opacity="0.72" />' +
+              '<text x="160" y="144" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="38" font-weight="700" fill="#ffffff">' + esc(label) + "</text>";
+          } else {
+            motif =
+              '<rect x="64" y="64" width="192" height="192" rx="34" transform="rotate(14 160 160)" fill="url(#' + gid + 's)" opacity="0.35" />' +
+              '<rect x="86" y="86" width="148" height="148" rx="26" fill="#09090b" fill-opacity="0.65" stroke="' + c3 + '" stroke-width="2.5" />' +
+              '<text x="160" y="176" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="42" font-weight="700" fill="#ffffff">' + esc(label) + "</text>";
+          }
+
+          var svg =
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320">' +
+            "<defs>" +
+            '<linearGradient id="' + gid + 'bg" x1="0" y1="0" x2="1" y2="1">' +
+            '<stop offset="0%" stop-color="' + c1 + '" stop-opacity="0.85" />' +
+            '<stop offset="55%" stop-color="' + c2 + '" />' +
+            '<stop offset="100%" stop-color="#050505" />' +
+            "</linearGradient>" +
+            '<linearGradient id="' + gid + 's" x1="0" y1="0" x2="1" y2="1">' +
+            '<stop offset="0%" stop-color="' + c3 + '" />' +
+            '<stop offset="100%" stop-color="' + c1 + '" />' +
+            "</linearGradient>" +
+            "</defs>" +
+            '<rect width="320" height="320" fill="url(#' + gid + 'bg)" />' +
+            motif +
+            '<rect x="14" y="14" width="60" height="24" rx="12" fill="#050505" fill-opacity="0.68" stroke="#ffffff" stroke-opacity="0.16" />' +
+            '<text x="44" y="30" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#f4f4f5">' + esc(badge) + "</text>" +
+            "</svg>";
+
+          return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
+        }
+
+        // ------------------------------------------------------------
+        // Fictional / Royalty-Free Demo Catalog
+        // ------------------------------------------------------------
+        var ART = {
+          playlist: makeArtwork({ seed: 10, c1: "#ea580c", c2: "#1e1b4b", c3: "#fdba74", style: "synth", badge: "MIX" }),
+          t1: makeArtwork({ seed: 11, c1: "#f97316", c2: "#18181b", c3: "#fde047", style: "synth", badge: "SC" }),
+          t2: makeArtwork({ seed: 12, c1: "#ec4899", c2: "#1e1b4b", c3: "#fb923c", style: "prism", badge: "SC" }),
+          t3: makeArtwork({ seed: 13, c1: "#0ea5e9", c2: "#0f172a", c3: "#67e8f9", style: "rain", badge: "YT" }),
+          t4: makeArtwork({ seed: 14, c1: "#8b5cf6", c2: "#18181b", c3: "#f472b6", style: "vinyl", badge: "SC" }),
+          t5: makeArtwork({ seed: 15, c1: "#14b8a6", c2: "#09090b", c3: "#99f6e4", style: "orbit", badge: "SC" }),
+          t6: makeArtwork({ seed: 16, c1: "#ef4444", c2: "#1c1917", c3: "#fbbf24", style: "wave", badge: "SC" }),
+          t7: makeArtwork({ seed: 17, c1: "#6366f1", c2: "#0f172a", c3: "#a5b4fc", style: "rain", badge: "SC" }),
+          t8: makeArtwork({ seed: 18, c1: "#d97706", c2: "#18181b", c3: "#fef08a", style: "box", label: "AD", badge: "SC" }),
+          t9: makeArtwork({ seed: 19, c1: "#3b82f6", c2: "#09090b", c3: "#93c5fd", style: "orbit", badge: "YT" }),
+          avatar: makeArtwork({ seed: 20, c1: "#6366f1", c2: "#1e1b4b", c3: "#c084fc", style: "avatar", label: "VS", badge: "V2" }),
+        };
+
+        var TRACKS = [
+          {
+            id: 101,
+            title: "Midnight Signal — Synthwave Mix",
+            genre: "Synthwave",
+            duration: 258000,
+            likesCount: 6240,
+            playCount: 128400,
+            source: "soundcloud",
+            author: { name: "Neon Pulse Lab", username: "neon-pulse-lab" },
+            thumbnail: ART.t1,
+            url: "https://soundcloud.com/neon-pulse-lab/midnight-signal-synthwave-mix",
+            chord: [220, 261.63, 329.63, 392.0],
+            wave: "triangle",
+            bpm: 108,
+            sizeBytes: 10320000,
+            tags: ["synthwave", "electronic", "night", "mix"],
+          },
+          {
+            id: 102,
+            title: "Neon Drift (Extended)",
+            genre: "Retrowave",
+            duration: 304000,
+            likesCount: 4890,
+            playCount: 94150,
+            source: "soundcloud",
+            author: { name: "Aurora Tape", username: "aurora-tape" },
+            thumbnail: ART.t2,
+            url: "https://soundcloud.com/aurora-tape/neon-drift-extended",
+            chord: [196.0, 246.94, 293.66, 369.99],
+            wave: "sine",
+            bpm: 114,
+            sizeBytes: 12160000,
+            tags: ["synthwave", "retrowave", "neon", "electronic"],
+          },
+          {
+            id: 103,
+            title: "Lo-Fi Rain Study Session",
+            genre: "Lo-Fi Chillhop",
+            duration: 222000,
+            likesCount: 11420,
+            playCount: 215700,
+            source: "youtube",
+            author: { name: "Kumo Beats", username: "kumo-beats" },
+            thumbnail: ART.t3,
+            url: "https://youtube.com/watch?v=demo_lofi_rain_study",
+            chord: [174.61, 220.0, 261.63, 329.63],
+            wave: "sine",
+            bpm: 82,
+            sizeBytes: 8880000,
+            tags: ["lofi", "lo-fi", "chill", "study", "rain"],
+          },
+          {
+            id: 104,
+            title: "Glass Horizon (Club Edit)",
+            genre: "Deep House",
+            duration: 291000,
+            likesCount: 3150,
+            playCount: 67300,
+            source: "soundcloud",
+            author: { name: "Velvet Static", username: "velvet-static" },
+            thumbnail: ART.t4,
+            url: "https://soundcloud.com/velvet-static/glass-horizon-club-edit",
+            chord: [164.81, 196.0, 246.94, 329.63],
+            wave: "triangle",
+            bpm: 122,
+            sizeBytes: 11640000,
+            tags: ["synthwave", "house", "electronic", "club"],
+          },
+          {
+            id: 105,
+            title: "Solaris Echoes (Ambient Dub)",
+            genre: "Ambient Electronic",
+            duration: 372000,
+            likesCount: 2430,
+            playCount: 41900,
+            source: "soundcloud",
+            author: { name: "Orbit Nine", username: "orbit-nine" },
+            thumbnail: ART.t5,
+            url: "https://soundcloud.com/orbit-nine/solaris-echoes-ambient-dub",
+            chord: [146.83, 220.0, 261.63, 349.23],
+            wave: "sine",
+            bpm: 90,
+            sizeBytes: 14880000,
+            tags: ["ambient", "electronic", "synthwave", "space"],
+          },
+          {
+            id: 106,
+            title: "Chromatic Expressway",
+            genre: "Outrun",
+            duration: 209000,
+            likesCount: 4510,
+            playCount: 83600,
+            source: "soundcloud",
+            author: { name: "Vector Arcade", username: "vector-arcade" },
+            thumbnail: ART.t6,
+            url: "https://soundcloud.com/vector-arcade/chromatic-expressway",
+            chord: [246.94, 293.66, 369.99, 440.0],
+            wave: "triangle",
+            bpm: 126,
+            sizeBytes: 8360000,
+            tags: ["synthwave", "outrun", "retro", "drive"],
+          },
+          {
+            id: 107,
+            title: "Rainy Tram to Shibuya",
+            genre: "Lo-Fi Beats",
+            duration: 178000,
+            likesCount: 7940,
+            playCount: 142000,
+            source: "soundcloud",
+            author: { name: "Kumo Beats", username: "kumo-beats" },
+            thumbnail: ART.t7,
+            url: "https://soundcloud.com/kumo-beats/rainy-tram-to-shibuya",
+            chord: [196.0, 233.08, 293.66, 349.23],
+            wave: "sine",
+            bpm: 84,
+            sizeBytes: 7120000,
+            tags: ["lofi", "lo-fi", "chill", "rain", "beats"],
+          },
+          {
+            id: 108,
+            title: "Analog Dawn (Original Mix)",
+            genre: "Melodic Techno",
+            duration: 336000,
+            likesCount: 2920,
+            playCount: 54200,
+            source: "soundcloud",
+            author: { name: "Mono Signal", username: "mono-signal" },
+            thumbnail: ART.t8,
+            url: "https://soundcloud.com/mono-signal/analog-dawn-original-mix",
+            chord: [130.81, 196.0, 246.94, 293.66],
+            wave: "triangle",
+            bpm: 124,
+            sizeBytes: 13440000,
+            tags: ["techno", "electronic", "analog", "mix"],
+          },
+          {
+            id: 109,
+            title: "Starlight Telemetry (Live Session)",
+            genre: "Downtempo",
+            duration: 247000,
+            likesCount: 1980,
+            playCount: 38500,
+            source: "youtube",
+            author: { name: "Orbit Nine", username: "orbit-nine" },
+            thumbnail: ART.t9,
+            url: "https://youtube.com/watch?v=demo_starlight_telemetry",
+            chord: [220.0, 277.18, 329.63, 415.3],
+            wave: "sine",
+            bpm: 96,
+            sizeBytes: 9880000,
+            tags: ["synthwave", "downtempo", "ambient", "live"],
+          },
+        ];
+
+        var DEMO_PLAYLIST = {
+          id: 9001,
+          title: "Midnight Signal — Synthwave Mix",
+          genre: "Synthwave / Electronic",
+          trackCount: 6,
+          thumbnail: ART.playlist,
+          url: "https://soundcloud.com/neon-pulse-lab/sets/midnight-synthwave-mix",
+          author: {
+            name: "Neon Pulse Lab",
+            permalink: "neon-pulse-lab",
+          },
+          tracks: TRACKS.slice(0, 6),
+        };
+
+        var DEMO_LIKES = {
+          user: {
+            id: 7701,
+            name: "Velvet Static",
+            username: "velvet-static",
+            avatarURL: ART.avatar,
+            permalink_url: "https://soundcloud.com/velvet-static/likes",
+          },
+          tracks: [TRACKS[3], TRACKS[1], TRACKS[6], TRACKS[7], TRACKS[8]],
+        };
+
+        var DEFAULT_HISTORY = [
+          {
+            id: 9001,
+            type: "playlist",
+            title: DEMO_PLAYLIST.title,
+            authorRaw: DEMO_PLAYLIST.author.name,
+            thumbnail: DEMO_PLAYLIST.thumbnail,
+            url: DEMO_PLAYLIST.url,
+          },
+          {
+            id: 102,
+            type: "track",
+            title: TRACKS[1].title,
+            authorRaw: TRACKS[1].author.name,
+            source: TRACKS[1].source,
+            thumbnail: TRACKS[1].thumbnail,
+            url: TRACKS[1].url,
+          },
+          {
+            id: 7701,
+            type: "likes",
+            userName: DEMO_LIKES.user.name,
+            thumbnail: DEMO_LIKES.user.avatarURL,
+            url: DEMO_LIKES.user.permalink_url,
+          },
+          {
+            id: 103,
+            type: "track",
+            title: TRACKS[2].title,
+            authorRaw: TRACKS[2].author.name,
+            source: TRACKS[2].source,
+            thumbnail: TRACKS[2].thumbnail,
+            url: TRACKS[2].url,
+          },
+        ];
+
+        // ------------------------------------------------------------
+        // Application State
+        // ------------------------------------------------------------
+        var STORAGE_KEY = "ripsound_demo_history_v2";
+
+        var state = {
+          lang: "en", // "en" | "ru"
+          mode: "url", // "url" | "search"
+          urlInput: "",
+          searchQuery: "Synthwave",
+          searchSourceFilter: "all", // "all" | "soundcloud" | "youtube"
+          loading: false,
+          errorKey: null,
+          result: null, // { type: "track" | "playlist" | "likes", ... }
+          selectedIds: {}, // trackId -> boolean
+          downloadFormat: "mp3", // "mp3" | "zip"
+          queue: [],
+          queueActive: false,
+          history: [],
+          zipJob: null, // { active, completed, progress, stageKey, stageIdx, currentTrack, doneCount, total, filename, sizeMB }
+          toast: null,
+          altModal: {
+            open: false,
+            track: null,
+            query: "",
+            filter: "all",
+            loading: false,
+            results: { youtube: [], soundcloud: [] },
+            downloadingId: null,
+            noticeTitle: null,
+          },
+          player: {
+            track: TRACKS[0],
+            playing: false,
+            currentMs: 74000, // 1:14 preview marker on initial load
+            volume: 0.38,
+            muted: false,
+          },
+        };
+
+        var queueTimer = null;
+        var zipTimer = null;
+        var toastTimer = null;
+        var playerTimer = null;
+        var audioCtx = null;
+        var synthStep = 0;
+        var synthTimer = null;
+
+        // ------------------------------------------------------------
+        // Language Switching & Static DOM i18n
+        // ------------------------------------------------------------
+        function setText(id, value) {
+          var el = document.getElementById(id);
+          if (el) el.textContent = value;
+        }
+
+        function setAttr(id, attr, value) {
+          var el = document.getElementById(id);
+          if (el) el.setAttribute(attr, value);
+        }
+
+        function renderStaticI18n() {
+          document.documentElement.lang = state.lang;
+          document.title = tr("docTitle");
+          setAttr("meta-description", "content", tr("metaDesc"));
+
+          // Banner
+          setText("banner-title", tr("bannerTitle"));
+          setText("banner-desc", tr("bannerDesc"));
+          setText("banner-preset-playlist", tr("presetPlaylist"));
+          setText("banner-preset-single", tr("presetSingle"));
+          setText("banner-preset-likes", tr("presetLikes"));
+          setText("banner-preset-search", tr("presetSearch"));
+
+          var btnEn = document.getElementById("lang-btn-en");
+          var btnRu = document.getElementById("lang-btn-ru");
+          var activeLangCls = "px-2 py-0.5 rounded bg-orange-600 text-white font-bold transition cursor-pointer";
+          var idleLangCls = "px-2 py-0.5 rounded text-zinc-400 hover:text-white transition cursor-pointer";
+          if (btnEn) btnEn.className = state.lang === "en" ? activeLangCls : idleLangCls;
+          if (btnRu) btnRu.className = state.lang === "ru" ? activeLangCls : idleLangCls;
+
+          // Nav
+          setText("nav-url-tab", tr("navPipeline"));
+          setText("nav-search-tab", tr("navSearch"));
+          setText("nav-history-link", tr("navHistory"));
+          setText("nav-guide-link", tr("navGuide"));
+
+          // Hero & Mode Pills
+          setText("hero-title", tr("heroTitle"));
+          setText("hero-subtitle", tr("heroSubtitle"));
+          setText("mode-btn-url-label", tr("modeUrl"));
+          setText("mode-btn-search-label", tr("modeSearch"));
+
+          var mainInput = document.getElementById("main-input");
+          if (mainInput) {
+            mainInput.placeholder = state.mode === "search" ? tr("placeholderSearch") : tr("placeholderUrl");
+          }
+
+          // Quick demo chips
+          setText("quick-chips-label", tr("quickLabel"));
+          setText("chip-playlist", tr("chipPlaylist"));
+          setText("chip-single", tr("chipSingle"));
+          setText("chip-likes", tr("chipLikes"));
+          setText("chip-youtube", tr("chipYoutube"));
+          setText("chip-search", tr("chipSearch"));
+
+          // Guide & Footer
+          setText("instructions-title", tr("guideTitle"));
+          var guideBody = document.getElementById("instructions-body");
+          if (guideBody) guideBody.innerHTML = tr("guideHtml");
+
+          setText("footer-engine-status", tr("footerEngine"));
+          setText("footer-edition", tr("footerEdition"));
+
+          // Player controls tooltips & aria-labels
+          setAttr("player-prev-btn", "title", tr("playerPrev"));
+          setAttr("player-play-btn", "title", tr("playerPlayPause"));
+          setAttr("player-next-btn", "title", tr("playerNext"));
+          setAttr("player-scrub", "aria-label", tr("playerScrub"));
+          setAttr("player-mute-btn", "title", tr("playerMute"));
+          setAttr("player-volume", "aria-label", tr("playerVolume"));
+          setAttr("player-mp3-btn", "title", tr("playerQueueCurrent"));
+        }
+
+        function setLang(lang) {
+          var normalized = String(lang || "").toLowerCase() === "ru" ? "ru" : "en";
+          state.lang = normalized;
+
+          try {
+            if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+              var u = new URL(window.location.href);
+              u.searchParams.set("lang", normalized);
+              window.history.replaceState({}, "", u.toString());
+            }
+          } catch (_) {}
+
+          renderStaticI18n();
+          renderChrome();
+          renderZipBanner();
+          renderQueue();
+          renderResults();
+          renderHistory();
+          renderAltModal();
+          renderToast();
+          renderPlayer();
+        }
+
+        // ------------------------------------------------------------
+        // Subtle Web Audio API Synth Preview Engine
+        // ------------------------------------------------------------
+        function stopSynth() {
+          if (synthTimer) {
+            clearInterval(synthTimer);
+            synthTimer = null;
+          }
+        }
+
+        function playSynthNote(freq, durationSec, waveType, vol) {
+          try {
+            var AudioContextCls = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextCls) return;
+            if (!audioCtx) audioCtx = new AudioContextCls();
+            if (audioCtx.state === "suspended") audioCtx.resume();
+
+            var now = audioCtx.currentTime;
+            var osc = audioCtx.createOscillator();
+            var filter = audioCtx.createBiquadFilter();
+            var gain = audioCtx.createGain();
+
+            osc.type = waveType || "triangle";
+            osc.frequency.setValueAtTime(freq, now);
+
+            filter.type = "lowpass";
+            filter.frequency.setValueAtTime(1150, now);
+            filter.frequency.exponentialRampToValueAtTime(420, now + durationSec);
+
+            var peak = Math.max(0.0001, (vol || 0.35) * 0.085);
+            gain.gain.setValueAtTime(0.0001, now);
+            gain.gain.linearRampToValueAtTime(peak, now + 0.06);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+
+            osc.connect(filter);
+            filter.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            osc.start(now);
+            osc.stop(now + durationSec + 0.03);
+          } catch (_) {
+            // Safe fallback in restricted audio environments
+          }
+        }
+
+        function startSynthLoop() {
+          stopSynth();
+          var trk = state.player.track;
+          if (!trk) return;
+          var chord = trk.chord || [220, 261.63, 329.63, 392];
+          var stepMs = Math.round((60000 / (trk.bpm || 108)) * 0.5);
+
+          var tick = function () {
+            if (!state.player.playing || state.player.muted || state.player.volume <= 0.01) return;
+            var freq = chord[synthStep % chord.length];
+            var octaveShift = synthStep % 8 === 7 ? 2 : 1;
+            playSynthNote(freq * octaveShift, (stepMs / 1000) * 1.6, trk.wave || "triangle", state.player.volume);
+            synthStep++;
+          };
+
+          tick();
+          synthTimer = setInterval(tick, stepMs);
+        }
+
+        function startPlayerClock() {
+          if (playerTimer) clearInterval(playerTimer);
+          playerTimer = setInterval(function () {
+            if (!state.player.playing || !state.player.track) return;
+            state.player.currentMs += 250;
+            if (state.player.currentMs >= state.player.track.duration) {
+              nextTrack();
+              return;
+            }
+            updatePlayerTimeUI();
+          }, 250);
+        }
+
+        function getPlayableList() {
+          if (state.mode === "search") return getFilteredCatalog();
+          if (state.result) {
+            if (state.result.type === "playlist" && state.result.playlist) return state.result.playlist.tracks;
+            if (state.result.type === "likes" && state.result.tracks) return state.result.tracks;
+            if (state.result.type === "track" && state.result.track) {
+              return [state.result.track].concat(
+                TRACKS.filter(function (t) {
+                  return t.id !== state.result.track.id;
+                })
+              );
+            }
+          }
+          return TRACKS;
+        }
+
+        function playTrack(trackId) {
+          var trk = TRACKS.find(function (t) {
+            return t.id === trackId;
+          });
+          if (!trk) return;
+          if (state.player.track && state.player.track.id === trk.id) {
+            togglePlay();
+            return;
+          }
+          state.player.track = trk;
+          state.player.currentMs = 0;
+          state.player.playing = true;
+          synthStep = 0;
+          startSynthLoop();
+          startPlayerClock();
+          renderPlayer();
+          renderResults();
+        }
+
+        function togglePlay() {
+          if (!state.player.track) state.player.track = TRACKS[0];
+          state.player.playing = !state.player.playing;
+          if (state.player.playing) {
+            startSynthLoop();
+            startPlayerClock();
+          } else {
+            stopSynth();
+          }
+          renderPlayer();
+          renderResults();
+        }
+
+        function nextTrack() {
+          var list = getPlayableList();
+          if (!list.length) return;
+          var idx = list.findIndex(function (t) {
+            return state.player.track && t.id === state.player.track.id;
+          });
+          var next = list[(idx + 1) % list.length];
+          state.player.track = next;
+          state.player.currentMs = 0;
+          synthStep = 0;
+          if (state.player.playing) startSynthLoop();
+          renderPlayer();
+          renderResults();
+        }
+
+        function prevTrack() {
+          var list = getPlayableList();
+          if (!list.length) return;
+          var idx = list.findIndex(function (t) {
+            return state.player.track && t.id === state.player.track.id;
+          });
+          var prev = list[(idx - 1 + list.length) % list.length];
+          state.player.track = prev;
+          state.player.currentMs = 0;
+          synthStep = 0;
+          if (state.player.playing) startSynthLoop();
+          renderPlayer();
+          renderResults();
+        }
+
+        function seekAudio(pctVal) {
+          if (!state.player.track) return;
+          var pct = Math.max(0, Math.min(100, parseFloat(pctVal) || 0));
+          state.player.currentMs = Math.round((pct / 100) * state.player.track.duration);
+          updatePlayerTimeUI();
+        }
+
+        function setVolume(val) {
+          var v = Math.max(0, Math.min(100, parseInt(val, 10) || 0)) / 100;
+          state.player.volume = v;
+          if (v > 0 && state.player.muted) state.player.muted = false;
+          renderPlayer();
+        }
+
+        function toggleMute() {
+          state.player.muted = !state.player.muted;
+          renderPlayer();
+        }
+
+        function updatePlayerTimeUI() {
+          var trk = state.player.track;
+          if (!trk) return;
+          var pct = trk.duration ? (state.player.currentMs / trk.duration) * 100 : 0;
+          var elCur = document.getElementById("player-time-current");
+          var elTot = document.getElementById("player-time-total");
+          var elScrub = document.getElementById("player-scrub");
+          if (elCur) elCur.textContent = formatDuration(state.player.currentMs);
+          if (elTot) elTot.textContent = formatDuration(trk.duration);
+          if (elScrub) elScrub.value = pct.toFixed(1);
+        }
+
+        function renderPlayer() {
+          var trk = state.player.track || TRACKS[0];
+          var cover = document.getElementById("player-cover");
+          var title = document.getElementById("player-title");
+          var artist = document.getElementById("player-artist");
+          var eq = document.getElementById("player-eq");
+          var iconPlay = document.getElementById("player-icon-play");
+          var iconPause = document.getElementById("player-icon-pause");
+          var volOn = document.getElementById("vol-icon-on");
+          var volOff = document.getElementById("vol-icon-off");
+          var volInput = document.getElementById("player-volume");
+
+          if (cover) {
+            cover.src = trk.thumbnail;
+            cover.alt = trk.title;
+          }
+          if (title) title.textContent = trk ? trk.title : tr("playerSelectTrack");
+          if (artist) artist.textContent = trk.author.name + " • " + trk.genre;
+          if (eq) eq.classList.toggle("hidden", !state.player.playing);
+          if (iconPlay) iconPlay.classList.toggle("hidden", state.player.playing);
+          if (iconPause) iconPause.classList.toggle("hidden", !state.player.playing);
+          if (volOn) volOn.classList.toggle("hidden", state.player.muted || state.player.volume === 0);
+          if (volOff) volOff.classList.toggle("hidden", !(state.player.muted || state.player.volume === 0));
+          if (volInput) volInput.value = Math.round(state.player.muted ? 0 : state.player.volume * 100);
+          updatePlayerTimeUI();
+        }
+
+        // ------------------------------------------------------------
+        // History (localStorage, language-agnostic records)
+        // ------------------------------------------------------------
+        function loadHistory() {
+          try {
+            var raw = localStorage.getItem(STORAGE_KEY);
+            if (raw) {
+              var parsed = JSON.parse(raw);
+              if (Array.isArray(parsed) && parsed.length) {
+                state.history = parsed;
+                return;
+              }
+            }
+          } catch (_) {}
+          state.history = DEFAULT_HISTORY.slice();
+        }
+
+        function persistHistory() {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state.history));
+          } catch (_) {}
+        }
+
+        function saveToHistory(item) {
+          state.history = [item]
+            .concat(
+              state.history.filter(function (v) {
+                return v.url !== item.url;
+              })
+            )
+            .slice(0, 8);
+          persistHistory();
+          renderHistory();
+        }
+
+        function clearHistoryItem(idx) {
+          state.history.splice(idx, 1);
+          persistHistory();
+          renderHistory();
+        }
+
+        function clearAllHistory() {
+          state.history = [];
+          persistHistory();
+          renderHistory();
+        }
+
+        function formatHistoryDisplay(item) {
+          if (item.type === "playlist") {
+            return {
+              title: item.title || DEMO_PLAYLIST.title,
+              sub: tr("historyPlaylistPrefix", { name: item.authorRaw || DEMO_PLAYLIST.author.name }),
+            };
+          }
+          if (item.type === "likes") {
+            return {
+              title: tr("historyLikesTitle", { name: item.userName || DEMO_LIKES.user.name }),
+              sub: tr("historyLikesSub"),
+            };
+          }
+          return {
+            title: item.title || "",
+            sub: (item.authorRaw || "") + (item.source === "youtube" ? " • YouTube" : ""),
+          };
+        }
+
+        // ------------------------------------------------------------
+        // Toast Notification
+        // ------------------------------------------------------------
+        function showToast(payload) {
+          state.toast = payload;
+          renderToast();
+          if (toastTimer) clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () {
+            state.toast = null;
+            renderToast();
+          }, 7000);
+        }
+
+        function closeToast() {
+          state.toast = null;
+          renderToast();
+        }
+
+        function renderToast() {
+          var root = document.getElementById("toast-root");
+          if (!root) return;
+          if (!state.toast) {
+            root.innerHTML = "";
+            return;
+          }
+          var t = state.toast;
+          var badgeText = t.badgeKey ? tr(t.badgeKey, t.vars) : t.badge || tr("toastDefaultBadge");
+          var titleText = t.titleKey ? tr(t.titleKey, t.vars) : t.title || "";
+          var subText = t.subtitleKey ? tr(t.subtitleKey, t.vars) : t.subtitle || "";
+
+          var altBtn = t.showAlt
+            ? '<div class="flex items-center justify-between gap-2 pt-2 border-t border-white/5">' +
+              '<span class="text-[11px] text-zinc-400">' +
+              esc(tr("toastAltPrompt")) +
+              "</span>" +
+              '<button type="button" onclick="window.RIP.openAltFromToast()" class="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer shadow-md">' +
+              "<span>" +
+              esc(tr("toastAltBtn")) +
+              "</span>" +
+              "</button>" +
+              "</div>"
+            : "";
+
+          root.innerHTML =
+            '<div class="pointer-events-auto max-w-sm bg-zinc-900/95 backdrop-blur-xl border border-amber-500/40 p-4 rounded-2xl shadow-2xl shadow-black/80 flex flex-col gap-2.5 animate-fadeUp">' +
+            '<div class="flex items-start justify-between gap-3">' +
+            '<div class="flex items-center gap-2.5">' +
+            '<div class="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center shrink-0 text-amber-400">' +
+            '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3"/></svg>' +
+            "</div>" +
+            "<div>" +
+            '<span class="text-[10px] uppercase font-bold text-amber-400 tracking-wider">' +
+            esc(badgeText) +
+            "</span>" +
+            '<p class="text-xs font-bold text-white line-clamp-1">' +
+            esc(titleText) +
+            "</p>" +
+            (subText ? '<p class="text-[11px] text-zinc-400 mt-0.5">' + esc(subText) + "</p>" : "") +
+            "</div>" +
+            "</div>" +
+            '<button type="button" onclick="window.RIP.closeToast()" class="text-zinc-400 hover:text-white p-1 cursor-pointer">' +
+            '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M18 6 6 18M6 6l12 12"/></svg>' +
+            "</button>" +
+            "</div>" +
+            altBtn +
+            "</div>";
+        }
+
+        // ------------------------------------------------------------
+        // URL Resolution & Search
+        // ------------------------------------------------------------
+        function initSelectionForTracks(tracks) {
+          state.selectedIds = {};
+          (tracks || []).forEach(function (t) {
+            state.selectedIds[t.id] = true;
+          });
+        }
+
+        function setMode(mode) {
+          state.mode = mode;
+          state.errorKey = null;
+          var input = document.getElementById("main-input");
+          if (mode === "search") {
+            if (input) {
+              input.value = state.searchQuery;
+              input.placeholder = tr("placeholderSearch");
+            }
+          } else {
+            if (input) {
+              input.value = state.urlInput;
+              input.placeholder = tr("placeholderUrl");
+            }
+          }
+          renderChrome();
+          renderResults();
+        }
+
+        function handleInputChange(val) {
+          state.errorKey = null;
+          if (state.mode === "search") {
+            state.searchQuery = val;
+            renderChrome();
+            renderResults();
+          } else {
+            state.urlInput = val;
+            renderChrome();
+          }
+        }
+
+        function clearMainInput() {
+          if (state.mode === "search") {
+            state.searchQuery = "";
+          } else {
+            state.urlInput = "";
+          }
+          var input = document.getElementById("main-input");
+          if (input) {
+            input.value = "";
+            input.focus();
+          }
+          state.errorKey = null;
+          renderChrome();
+          if (state.mode === "search") renderResults();
+        }
+
+        function pasteDemoUrl() {
+          var sampleUrl = DEMO_PLAYLIST.url;
+          state.mode = "url";
+          state.urlInput = sampleUrl;
+          var input = document.getElementById("main-input");
+          if (input) {
+            input.value = sampleUrl;
+            input.placeholder = tr("placeholderUrl");
+          }
+          state.errorKey = null;
+          renderChrome();
+          showToast({
+            badgeKey: "toastClipboardBadge",
+            titleKey: "toastClipboardTitle",
+            subtitleKey: "toastClipboardSub",
+            showAlt: false,
+          });
+        }
+
+        function resolveUrl(rawUrl, instant) {
+          var trimmed = (rawUrl || "").trim();
+          state.errorKey = null;
+
+          if (!trimmed) {
+            state.errorKey = "errEmptyInput";
+            renderChrome();
+            return;
+          }
+
+          var low = trimmed.toLowerCase();
+          var isUrlLike =
+            low.indexOf("soundcloud.com") !== -1 ||
+            low.indexOf("youtube.com") !== -1 ||
+            low.indexOf("youtu.be") !== -1;
+
+          // If user typed a text query in URL mode, seamlessly switch to Search mode
+          if (!isUrlLike) {
+            state.mode = "search";
+            state.searchQuery = trimmed;
+            var inp = document.getElementById("main-input");
+            if (inp) {
+              inp.value = trimmed;
+              inp.placeholder = tr("placeholderSearch");
+            }
+            renderChrome();
+            renderResults();
+            return;
+          }
+
+          state.mode = "url";
+          state.urlInput = trimmed;
+          var inpUrl = document.getElementById("main-input");
+          if (inpUrl) {
+            inpUrl.value = trimmed;
+            inpUrl.placeholder = tr("placeholderUrl");
+          }
+
+          var applyResolved = function () {
+            var data = null;
+            if (low.indexOf("/sets/") !== -1 || low.indexOf("playlist") !== -1) {
+              data = { type: "playlist", playlist: DEMO_PLAYLIST };
+              initSelectionForTracks(DEMO_PLAYLIST.tracks);
+              saveToHistory({
+                id: DEMO_PLAYLIST.id,
+                type: "playlist",
+                title: DEMO_PLAYLIST.title,
+                authorRaw: DEMO_PLAYLIST.author.name,
+                thumbnail: DEMO_PLAYLIST.thumbnail,
+                url: trimmed,
+              });
+            } else if (low.indexOf("/likes") !== -1) {
+              data = { type: "likes", user: DEMO_LIKES.user, tracks: DEMO_LIKES.tracks };
+              initSelectionForTracks(DEMO_LIKES.tracks);
+              saveToHistory({
+                id: DEMO_LIKES.user.id,
+                type: "likes",
+                userName: DEMO_LIKES.user.name,
+                thumbnail: DEMO_LIKES.user.avatarURL,
+                url: trimmed,
+              });
+            } else {
+              var matched = TRACKS.find(function (t) {
+                return low.indexOf(t.url.toLowerCase()) !== -1 || low.indexOf(t.author.username) !== -1;
+              });
+              if (!matched) {
+                matched = low.indexOf("youtube") !== -1 || low.indexOf("youtu.be") !== -1 ? TRACKS[2] : TRACKS[1];
+              }
+              data = { type: "track", track: matched };
+              saveToHistory({
+                id: matched.id,
+                type: "track",
+                title: matched.title,
+                authorRaw: matched.author.name,
+                source: matched.source,
+                thumbnail: matched.thumbnail,
+                url: trimmed,
+              });
+            }
+
+            state.loading = false;
+            state.result = data;
+            renderChrome();
+            renderResults();
+          };
+
+          if (instant) {
+            applyResolved();
+          } else {
+            state.loading = true;
+            state.result = null;
+            renderChrome();
+            renderResults();
+            setTimeout(applyResolved, 550);
+          }
+        }
+
+        function handleMainSubmit(e) {
+          if (e) e.preventDefault();
+          var input = document.getElementById("main-input");
+          var val = input ? input.value : "";
+          if (state.mode === "search") {
+            state.searchQuery = val;
+            renderChrome();
+            renderResults();
+          } else {
+            resolveUrl(val, false);
+          }
+        }
+
+        function getFilteredCatalog() {
+          var q = (state.searchQuery || "").trim().toLowerCase();
+          return TRACKS.filter(function (t) {
+            if (state.searchSourceFilter !== "all" && t.source !== state.searchSourceFilter) return false;
+            if (!q) return true;
+            var tagMatch = (t.tags || []).some(function (tag) {
+              return tag.indexOf(q) !== -1;
+            });
+            return (
+              tagMatch ||
+              t.title.toLowerCase().indexOf(q) !== -1 ||
+              t.author.name.toLowerCase().indexOf(q) !== -1 ||
+              t.genre.toLowerCase().indexOf(q) !== -1
+            );
+          });
+        }
+
+        // ------------------------------------------------------------
+        // Track Selection Checkboxes
+        // ------------------------------------------------------------
+        function getActiveTrackList() {
+          if (!state.result) return [];
+          if (state.result.type === "playlist" && state.result.playlist) return state.result.playlist.tracks;
+          if (state.result.type === "likes" && state.result.tracks) return state.result.tracks;
+          return [];
+        }
+
+        function getSelectedTracks() {
+          return getActiveTrackList().filter(function (t) {
+            return !!state.selectedIds[t.id];
+          });
+        }
+
+        function toggleTrackSelect(trackId) {
+          state.selectedIds[trackId] = !state.selectedIds[trackId];
+          renderResults();
+        }
+
+        function toggleSelectAll() {
+          var list = getActiveTrackList();
+          var selectedCount = getSelectedTracks().length;
+          var selectAll = selectedCount < list.length;
+          list.forEach(function (t) {
+            state.selectedIds[t.id] = selectAll;
+          });
+          renderResults();
+        }
+
+        // ------------------------------------------------------------
+        // Processing Queue Simulation (MP3 320kbps + YouTube Fallback)
+        // ------------------------------------------------------------
+        function getTrackQueueItem(trackId) {
+          return (
+            state.queue.find(function (q) {
+              return q.trackId === trackId;
+            }) || null
+          );
+        }
+
+        function enqueueTrack(trackId) {
+          var trk = TRACKS.find(function (t) {
+            return t.id === trackId;
+          });
+          if (!trk) return;
+          var existing = state.queue.find(function (q) {
+            return q.trackId === trk.id;
+          });
+          if (existing && existing.status === "downloading") return;
+
+          state.queue = state.queue.filter(function (q) {
+            return q.trackId !== trk.id;
+          });
+          state.queue.push({
+            id: trk.id + "-" + Date.now(),
+            trackId: trk.id,
+            title: trk.title,
+            artist: trk.author.name,
+            thumbnail: trk.thumbnail,
+            url: trk.url,
+            status: "waiting",
+            progress: 0,
+            bytesDownloaded: 0,
+            totalBytes: trk.sizeBytes || 9600000,
+            source: trk.source,
+            fallbackUsed: trk.id === 102 || trk.source === "youtube",
+          });
+          state.queueActive = true;
+          ensureQueueLoop();
+          renderChrome();
+          renderResults();
+          renderQueue();
+
+          showToast({
+            badgeKey: "toastQueueBadge",
+            title: trk.title,
+            subtitleKey: "toastQueueSub",
+            track: trk,
+            showAlt: true,
+          });
+        }
+
+        function enqueueSelectedBatch() {
+          var tracks = getSelectedTracks();
+          if (!tracks.length) {
+            showToast({
+              badgeKey: "toastNoSelBadge",
+              titleKey: "toastNoSelTitle",
+              showAlt: false,
+            });
+            return;
+          }
+          enqueueTracksBatch(tracks);
+        }
+
+        function enqueueTracksBatch(tracks) {
+          tracks.forEach(function (trk, idx) {
+            var existing = state.queue.find(function (q) {
+              return q.trackId === trk.id;
+            });
+            if (existing && (existing.status === "downloading" || existing.status === "completed")) return;
+            state.queue = state.queue.filter(function (q) {
+              return q.trackId !== trk.id;
+            });
+            state.queue.push({
+              id: trk.id + "-" + Date.now() + "-" + idx,
+              trackId: trk.id,
+              title: trk.title,
+              artist: trk.author.name,
+              thumbnail: trk.thumbnail,
+              url: trk.url,
+              status: "waiting",
+              progress: 0,
+              bytesDownloaded: 0,
+              totalBytes: trk.sizeBytes || 9600000,
+              source: trk.source,
+              fallbackUsed: trk.id === 102 || trk.source === "youtube",
+            });
+          });
+          state.queueActive = true;
+          ensureQueueLoop();
+          renderChrome();
+          renderResults();
+          renderQueue();
+          showToast({
+            badgeKey: "toastBatchBadge",
+            titleKey: "toastBatchTitle",
+            subtitleKey: "toastBatchSub",
+            vars: { count: tracks.length },
+            showAlt: false,
+          });
+        }
+
+        function ensureQueueLoop() {
+          if (queueTimer) return;
+          queueTimer = setInterval(function () {
+            if (!state.queueActive) return;
+
+            var active = state.queue.find(function (q) {
+              return q.status === "downloading";
+            });
+            if (!active) {
+              var next = state.queue.find(function (q) {
+                return q.status === "waiting";
+              });
+              if (!next) {
+                state.queueActive = false;
+                clearInterval(queueTimer);
+                queueTimer = null;
+                renderChrome();
+                renderQueue();
+                return;
+              }
+              next.status = "downloading";
+              next.progress = 8;
+              next.bytesDownloaded = Math.round(next.totalBytes * 0.08);
+              renderResults();
+              renderQueue();
+              return;
+            }
+
+            var step = 12 + Math.floor(Math.random() * 14);
+            active.progress = Math.min(100, active.progress + step);
+            active.bytesDownloaded = Math.round((active.progress / 100) * active.totalBytes);
+
+            if (active.progress >= 100) {
+              active.progress = 100;
+              active.bytesDownloaded = active.totalBytes;
+              active.status = "completed";
+            }
+
+            renderChrome();
+            renderResults();
+            renderQueue();
+          }, 260);
+        }
+
+        function toggleQueueActive() {
+          state.queueActive = !state.queueActive;
+          if (state.queueActive) ensureQueueLoop();
+          renderChrome();
+          renderQueue();
+        }
+
+        function removeQueueItem(id) {
+          state.queue = state.queue.filter(function (q) {
+            return q.id !== id;
+          });
+          if (!state.queue.length) state.queueActive = false;
+          renderChrome();
+          renderResults();
+          renderQueue();
+        }
+
+        function clearQueue() {
+          state.queue = [];
+          state.queueActive = false;
+          if (queueTimer) {
+            clearInterval(queueTimer);
+            queueTimer = null;
+          }
+          renderChrome();
+          renderResults();
+          renderQueue();
+        }
+
+        // ------------------------------------------------------------
+        // ZIP Archive Simulation
+        // ------------------------------------------------------------
+        function startZipDownload() {
+          var tracks = getSelectedTracks();
+          if (!tracks.length) {
+            showToast({
+              badgeKey: "toastZipEmptyBadge",
+              titleKey: "toastZipEmptyTitle",
+              showAlt: false,
+            });
+            return;
+          }
+          if (zipTimer) clearInterval(zipTimer);
+          var totalBytes = tracks.reduce(function (acc, t) {
+            return acc + (t.sizeBytes || 9500000);
+          }, 0);
+          var baseTitle =
+            state.result && state.result.type === "playlist" && state.result.playlist
+              ? "Midnight_Signal_Synthwave_Mix"
+              : "Velvet_Static_Likes";
+
+          state.zipJob = {
+            active: true,
+            completed: false,
+            progress: 6,
+            stageKey: "zipStageTranscoding",
+            stageIdx: 1,
+            currentTrack: tracks[0].title,
+            doneCount: 0,
+            total: tracks.length,
+            filename: baseTitle + "_" + tracks.length + "_tracks.zip",
+            sizeMB: (totalBytes / (1024 * 1024)).toFixed(1),
+          };
+          renderZipBanner();
+
+          var idx = 0;
+          zipTimer = setInterval(function () {
+            if (!state.zipJob) {
+              clearInterval(zipTimer);
+              zipTimer = null;
+              return;
+            }
+            state.zipJob.progress = Math.min(100, state.zipJob.progress + 11);
+            idx = Math.min(tracks.length - 1, Math.floor((state.zipJob.progress / 100) * tracks.length));
+            state.zipJob.currentTrack = tracks[idx].title;
+            state.zipJob.doneCount = Math.min(tracks.length, Math.floor((state.zipJob.progress / 100) * tracks.length));
+            state.zipJob.stageIdx = idx + 1;
+
+            if (state.zipJob.progress < 65) {
+              state.zipJob.stageKey = "zipStageTagging";
+            } else if (state.zipJob.progress < 100) {
+              state.zipJob.stageKey = "zipStageCompressing";
+            } else {
+              state.zipJob.active = false;
+              state.zipJob.completed = true;
+              state.zipJob.doneCount = tracks.length;
+              state.zipJob.stageKey = "zipStageReady";
+              clearInterval(zipTimer);
+              zipTimer = null;
+              showToast({
+                badgeKey: "toastZipReadyBadge",
+                title: state.zipJob.filename,
+                subtitleKey: "toastZipReadySub",
+                vars: { count: tracks.length, size: state.zipJob.sizeMB },
+                showAlt: false,
+              });
+            }
+            renderZipBanner();
+          }, 220);
+        }
+
+        function closeZipBanner() {
+          if (zipTimer) {
+            clearInterval(zipTimer);
+            zipTimer = null;
+          }
+          state.zipJob = null;
+          renderZipBanner();
+        }
+
+        function renderZipBanner() {
+          var root = document.getElementById("zip-progress-root");
+          if (!root) return;
+          var job = state.zipJob;
+          if (!job) {
+            root.classList.add("hidden");
+            root.innerHTML = "";
+            return;
+          }
+          var stageText = tr(job.stageKey || "zipStageReady", { idx: job.stageIdx || 1, total: job.total });
+          root.classList.remove("hidden");
+          root.innerHTML =
+            '<div class="bg-gradient-to-r from-orange-950/35 via-zinc-900/90 to-zinc-900/90 border ' +
+            (job.completed ? "border-emerald-500/40" : "border-orange-500/35") +
+            ' rounded-3xl p-5 shadow-2xl animate-fadeUp">' +
+            '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">' +
+            '<div class="flex items-center gap-3">' +
+            '<div class="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ' +
+            (job.completed
+              ? "bg-emerald-500/20 border border-emerald-500/35 text-emerald-400"
+              : "bg-orange-500/20 border border-orange-500/35 text-orange-400") +
+            '">' +
+            '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 8v13H3V8m18-5H3v5h18V3zm-9 9v6m-3-3 3 3 3-3"/></svg>' +
+            "</div>" +
+            "<div>" +
+            '<div class="flex items-center gap-2">' +
+            '<span class="text-[10px] font-mono font-bold uppercase tracking-wider ' +
+            (job.completed ? "text-emerald-400" : "text-orange-400") +
+            '">' +
+            esc(job.completed ? tr("zipHeaderReady") : tr("zipHeaderBusy")) +
+            "</span>" +
+            '<span class="text-[10px] font-mono text-zinc-400">' +
+            esc(job.sizeMB) +
+            " MB • " +
+            job.doneCount +
+            "/" +
+            job.total +
+            "</span>" +
+            "</div>" +
+            '<p class="text-sm font-bold text-white font-mono truncate">' +
+            esc(job.filename) +
+            "</p>" +
+            '<p class="text-xs text-zinc-400">' +
+            esc(stageText) +
+            (job.active ? " • " + esc(job.currentTrack) : "") +
+            "</p>" +
+            "</div>" +
+            "</div>" +
+            '<div class="flex items-center gap-2 shrink-0">' +
+            '<span class="text-sm font-mono font-bold ' +
+            (job.completed ? "text-emerald-400" : "text-orange-400") +
+            '">' +
+            job.progress +
+            "%</span>" +
+            '<button type="button" onclick="window.RIP.closeZipBanner()" class="p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition cursor-pointer" title="' +
+            esc(tr("zipDismiss")) +
+            '">' +
+            '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M18 6 6 18M6 6l12 12"/></svg>' +
+            "</button>" +
+            "</div>" +
+            "</div>" +
+            '<div class="w-full h-2 rounded-full bg-zinc-950 border border-white/5 overflow-hidden">' +
+            '<div class="h-full transition-all duration-200 ' +
+            (job.completed ? "bg-emerald-500 shadow-[0_0_10px_#10b981]" : "bg-orange-500 shadow-[0_0_10px_#f97316]") +
+            '" style="width:' +
+            job.progress +
+            '%"></div>' +
+            "</div>" +
+            "</div>";
+        }
+
+        // ------------------------------------------------------------
+        // Stream Variants & Alternatives Modal
+        // ------------------------------------------------------------
+        function buildAlternativesFor(title, artist, query) {
+          var baseTitle = title || query || "Midnight Signal";
+          var baseArtist = artist || "Neon Pulse Lab";
+          return {
+            youtube: [
+              {
+                source: "youtube",
+                id: "yt-1",
+                title: baseTitle + " (Official Audio • HQ)",
+                artist: baseArtist + " — Topic",
+                durationFormatted: "4:18",
+                views: 412000,
+                thumbnail: ART.t3,
+              },
+              {
+                source: "youtube",
+                id: "yt-2",
+                title: baseTitle + " [Extended Club Mix]",
+                artist: baseArtist,
+                durationFormatted: "5:42",
+                views: 158400,
+                thumbnail: ART.t9,
+              },
+              {
+                source: "youtube",
+                id: "yt-3",
+                title: baseTitle + " (Radio Edit / Remastered)",
+                artist: "Synth Archive FM",
+                durationFormatted: "3:36",
+                views: 89200,
+                thumbnail: ART.t2,
+              },
+            ],
+            soundcloud: [
+              {
+                source: "soundcloud",
+                id: "sc-1",
+                title: baseTitle + " (Original Mix)",
+                artist: baseArtist,
+                durationFormatted: "4:20",
+                views: 128400,
+                thumbnail: ART.t1,
+              },
+              {
+                source: "soundcloud",
+                id: "sc-2",
+                title: baseTitle + " (Slowed + Reverb Tape)",
+                artist: "Midnight Tape Club",
+                durationFormatted: "4:55",
+                views: 64700,
+                thumbnail: ART.t4,
+              },
+            ],
+          };
+        }
+
+        function openAltModal(title, artist, instant) {
+          var q = ((artist ? artist + " - " : "") + title).trim();
+          state.altModal = {
+            open: true,
+            track: { title: title, artist: artist },
+            query: q,
+            filter: "all",
+            loading: !instant,
+            results: instant ? buildAlternativesFor(title, artist, q) : { youtube: [], soundcloud: [] },
+            downloadingId: null,
+            noticeTitle: null,
+          };
+          renderAltModal();
+          if (!instant) {
+            setTimeout(function () {
+              if (!state.altModal.open) return;
+              state.altModal.loading = false;
+              state.altModal.results = buildAlternativesFor(title, artist, q);
+              renderAltModal();
+            }, 350);
+          }
+        }
+
+        function closeAltModal() {
+          state.altModal.open = false;
+          renderAltModal();
+        }
+
+        function searchAltModal(newQuery) {
+          var q = (newQuery || "").trim();
+          if (!q) return;
+          state.altModal.query = q;
+          state.altModal.loading = true;
+          state.altModal.noticeTitle = null;
+          renderAltModal();
+          setTimeout(function () {
+            if (!state.altModal.open) return;
+            state.altModal.loading = false;
+            state.altModal.results = buildAlternativesFor(
+              q,
+              state.altModal.track ? state.altModal.track.artist : "Demo Artist",
+              q
+            );
+            renderAltModal();
+          }, 320);
+        }
+
+        function setAltFilter(f) {
+          state.altModal.filter = f;
+          renderAltModal();
+        }
+
+        function downloadAltItem(source, id) {
+          var list = state.altModal.results[source] || [];
+          var item = list.find(function (x) {
+            return x.id === id;
+          });
+          if (!item) return;
+          state.altModal.downloadingId = id;
+          state.altModal.noticeTitle = null;
+          renderAltModal();
+
+          setTimeout(function () {
+            if (!state.altModal.open) return;
+            state.altModal.downloadingId = null;
+            state.altModal.noticeTitle = item.title;
+            renderAltModal();
+          }, 900);
+        }
+
+        function renderAltModal() {
+          var root = document.getElementById("alt-modal-root");
+          if (!root) return;
+          var m = state.altModal;
+          if (!m.open) {
+            root.innerHTML = "";
+            return;
+          }
+
+          var ytList = m.results.youtube || [];
+          var scList = m.results.soundcloud || [];
+          var filtered = (m.filter === "soundcloud" ? [] : ytList).concat(m.filter === "youtube" ? [] : scList);
+
+          var tags = ["Official Audio", "Original Mix", "Radio Edit", "Music Video", "Remix", "Acoustic"];
+          var tagsHtml = tags
+            .map(function (tag) {
+              return (
+                '<button type="button" onclick="window.RIP.refineAltTag(\'' +
+                esc(tag) +
+                '\')" class="px-2.5 py-1 bg-white/5 hover:bg-white/10 border border-white/10 hover:border-amber-500/40 text-zinc-300 hover:text-amber-300 rounded-lg transition whitespace-nowrap cursor-pointer shrink-0">+' +
+                esc(tag) +
+                "</button>"
+              );
+            })
+            .join("");
+
+          var bodyHtml = "";
+          if (m.loading) {
+            bodyHtml =
+              '<div class="py-16 flex flex-col items-center justify-center space-y-3">' +
+              '<div class="w-8 h-8 border-2 border-amber-500/30 border-t-amber-400 rounded-full animate-spin"></div>' +
+              '<p class="text-sm font-semibold text-zinc-300">' +
+              esc(tr("altLoadingTitle")) +
+              "</p>" +
+              '<p class="text-xs text-zinc-500">' +
+              esc(tr("altLoadingSub")) +
+              "</p>" +
+              "</div>";
+          } else {
+            bodyHtml = filtered
+              .map(function (item) {
+                var isYt = item.source === "youtube";
+                var isDl = m.downloadingId === item.id;
+                return (
+                  '<div class="flex items-center gap-3 bg-zinc-950/60 hover:bg-zinc-950/90 p-3 rounded-2xl border border-white/5 hover:border-white/15 transition group">' +
+                  '<div class="w-16 h-12 bg-zinc-800 rounded-xl overflow-hidden relative shrink-0 border border-white/5">' +
+                  '<img src="' +
+                  item.thumbnail +
+                  '" alt="' +
+                  esc(item.title) +
+                  '" class="w-full h-full object-cover" />' +
+                  '<div class="absolute bottom-0.5 right-0.5 bg-black/85 px-1 rounded text-[9px] font-mono text-zinc-300">' +
+                  esc(item.durationFormatted) +
+                  "</div>" +
+                  "</div>" +
+                  '<div class="flex-1 min-w-0">' +
+                  '<div class="flex items-center gap-1.5 mb-0.5">' +
+                  (isYt
+                    ? '<span class="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-red-500/15 border border-red-500/30 text-red-400 uppercase">YouTube</span>'
+                    : '<span class="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-orange-500/15 border border-orange-500/30 text-orange-400 uppercase">SoundCloud</span>') +
+                  '<span class="text-[10px] text-zinc-500">' +
+                  esc(tr("altViews", { count: formatCount(item.views) })) +
+                  "</span>" +
+                  "</div>" +
+                  '<p class="font-semibold text-zinc-200 text-xs truncate group-hover:text-white transition" title="' +
+                  esc(item.title) +
+                  '">' +
+                  esc(item.title) +
+                  "</p>" +
+                  '<p class="text-[11px] text-zinc-400 truncate mt-0.5">' +
+                  esc(item.artist) +
+                  "</p>" +
+                  "</div>" +
+                  '<button type="button" ' +
+                  (isDl ? "disabled" : "") +
+                  ' onclick="window.RIP.downloadAltItem(\'' +
+                  item.source +
+                  "','" +
+                  esc(item.id) +
+                  '\')" class="px-3 py-2 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 transition disabled:opacity-60 cursor-pointer shrink-0 ' +
+                  (isYt
+                    ? "bg-red-600 hover:bg-red-500 shadow-lg shadow-red-600/20"
+                    : "bg-orange-600 hover:bg-orange-500 shadow-lg shadow-orange-600/20") +
+                  '">' +
+                  (isDl
+                    ? '<span class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin"></span><span>' +
+                      esc(tr("altBtnWorking")) +
+                      "</span>"
+                    : '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3"/></svg><span>' +
+                      esc(tr("altBtnExport")) +
+                      "</span>") +
+                  "</button>" +
+                  "</div>"
+                );
+              })
+              .join("");
+          }
+
+          root.innerHTML =
+            '<div class="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4" onclick="window.RIP.closeAltModal()">' +
+            '<div onclick="event.stopPropagation()" class="w-full max-w-2xl bg-zinc-900 border border-white/10 rounded-3xl p-5 sm:p-6 shadow-2xl relative overflow-hidden flex flex-col max-h-[88vh] animate-fadeUp">' +
+            '<div class="absolute top-0 right-0 w-56 h-56 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>' +
+            // Header
+            '<div class="flex justify-between items-start gap-4 pb-4 border-b border-white/10">' +
+            '<div class="flex items-center gap-3">' +
+            '<div class="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0 text-amber-400">' +
+            '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M1 14h6m2-6h6m2 8h6"/></svg>' +
+            "</div>" +
+            "<div>" +
+            '<div class="flex items-center gap-2">' +
+            '<span class="text-[10px] uppercase font-bold tracking-wider text-amber-400 bg-amber-950/40 border border-amber-500/30 px-2.5 py-0.5 rounded-full">' +
+            esc(tr("altBadge")) +
+            "</span>" +
+            '<span class="text-[10px] text-zinc-400 font-mono">HQ MP3</span>' +
+            "</div>" +
+            '<h3 class="text-base font-bold text-white mt-1 line-clamp-1">' +
+            esc(m.track ? m.track.title : tr("altDefaultTitle")) +
+            "</h3>" +
+            '<p class="text-xs text-zinc-400">' +
+            esc(
+              m.track && m.track.artist
+                ? tr("altSubArtist", { artist: m.track.artist })
+                : tr("altSubDefault")
+            ) +
+            "</p>" +
+            "</div>" +
+            "</div>" +
+            '<button type="button" onclick="window.RIP.closeAltModal()" class="p-2 text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl transition cursor-pointer shrink-0">' +
+            '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M18 6 6 18M6 6l12 12"/></svg>' +
+            "</button>" +
+            "</div>" +
+            // Search inside modal
+            '<div class="mt-4 space-y-2.5">' +
+            '<form onsubmit="event.preventDefault(); window.RIP.searchAltModal(document.getElementById(\'alt-query-input\').value);" class="flex gap-2">' +
+            '<input id="alt-query-input" type="text" value="' +
+            esc(m.query) +
+            '" placeholder="' +
+            esc(tr("altPlaceholder")) +
+            '" class="flex-1 bg-zinc-950/80 border border-white/10 rounded-2xl py-2.5 px-3.5 text-xs sm:text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/50 transition" />' +
+            '<button type="submit" class="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 active:scale-95 text-black font-bold text-xs rounded-2xl flex items-center gap-1.5 transition shadow-lg shadow-amber-500/20 cursor-pointer shrink-0">' +
+            esc(tr("altSearchBtn")) +
+            "</button>" +
+            "</form>" +
+            '<div class="flex items-center gap-1.5 overflow-x-auto pb-1 custom-scrollbar text-[11px]">' +
+            '<span class="text-zinc-500 text-[10px] uppercase font-bold tracking-wider shrink-0 mr-1">' +
+            esc(tr("altQuickLabel")) +
+            "</span>" +
+            tagsHtml +
+            "</div>" +
+            "</div>" +
+            // Source Filter Tabs
+            '<div class="flex items-center justify-between gap-2 border-b border-white/5 pt-2 pb-2.5 mt-1">' +
+            '<div class="flex items-center gap-1">' +
+            '<button type="button" onclick="window.RIP.setAltFilter(\'all\')" class="px-3 py-1 rounded-xl text-xs transition cursor-pointer ' +
+            (m.filter === "all"
+              ? "bg-amber-500 text-black font-bold"
+              : "text-zinc-400 hover:text-white hover:bg-white/5 font-semibold") +
+            '">' +
+            esc(tr("altTabAll", { count: ytList.length + scList.length })) +
+            "</button>" +
+            '<button type="button" onclick="window.RIP.setAltFilter(\'youtube\')" class="px-3 py-1 rounded-xl text-xs transition cursor-pointer ' +
+            (m.filter === "youtube"
+              ? "bg-red-600 text-white font-bold shadow-lg shadow-red-600/20"
+              : "text-zinc-400 hover:text-red-400 hover:bg-white/5 font-semibold") +
+            '">YouTube (' +
+            ytList.length +
+            ")</button>" +
+            '<button type="button" onclick="window.RIP.setAltFilter(\'soundcloud\')" class="px-3 py-1 rounded-xl text-xs transition cursor-pointer ' +
+            (m.filter === "soundcloud"
+              ? "bg-orange-600 text-white font-bold shadow-lg shadow-orange-600/20"
+              : "text-zinc-400 hover:text-orange-400 hover:bg-white/5 font-semibold") +
+            '">SoundCloud (' +
+            scList.length +
+            ")</button>" +
+            "</div>" +
+            '<span class="text-[10px] text-zinc-500 hidden sm:inline">' +
+            esc(tr("altHint")) +
+            "</span>" +
+            "</div>" +
+            (m.noticeTitle
+              ? '<div class="mt-2.5 p-3 rounded-2xl bg-green-950/40 border border-green-500/30 flex items-center justify-between gap-3 text-xs text-green-300"><span>' +
+                esc(tr("altNoticeDone", { title: m.noticeTitle })) +
+                "</span></div>"
+              : "") +
+            '<div class="flex-1 overflow-y-auto space-y-2.5 mt-3 pr-1 custom-scrollbar min-h-[210px]">' +
+            bodyHtml +
+            "</div>" +
+            '<div class="pt-4 border-t border-white/5 flex justify-between items-center text-[11px] text-zinc-500 mt-2">' +
+            '<span class="text-zinc-400">' +
+            esc(tr("altFooterNote")) +
+            "</span>" +
+            '<button type="button" onclick="window.RIP.closeAltModal()" class="px-3.5 py-1.5 text-xs text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl transition cursor-pointer">' +
+            esc(tr("altClose")) +
+            "</button>" +
+            "</div>" +
+            "</div>" +
+            "</div>";
+        }
+
+        // ------------------------------------------------------------
+        // Render Chrome (Nav, Mode Buttons, Input Action, Error)
+        // ------------------------------------------------------------
+        function renderChrome() {
+          var isSearch = state.mode === "search";
+
+          var navUrl = document.getElementById("nav-url-tab");
+          var navSearch = document.getElementById("nav-search-tab");
+          if (navUrl) {
+            navUrl.className =
+              "uppercase pb-1 transition-colors cursor-pointer " +
+              (!isSearch ? "text-white border-b-2 border-orange-500" : "hover:text-white");
+          }
+          if (navSearch) {
+            navSearch.className =
+              "uppercase pb-1 transition-colors cursor-pointer " +
+              (isSearch ? "text-white border-b-2 border-orange-500" : "hover:text-white");
+          }
+
+          var btnUrl = document.getElementById("mode-btn-url");
+          var btnSearch = document.getElementById("mode-btn-search");
+          if (btnUrl) {
+            btnUrl.className =
+              "px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition flex items-center gap-2 cursor-pointer border " +
+              (!isSearch
+                ? "bg-orange-600/20 border-orange-500/45 text-orange-200 shadow-lg shadow-orange-600/10"
+                : "bg-white/5 border-white/10 text-zinc-400 hover:text-white hover:bg-white/10");
+          }
+          if (btnSearch) {
+            btnSearch.className =
+              "px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition flex items-center gap-2 cursor-pointer border " +
+              (isSearch
+                ? "bg-orange-600/20 border-orange-500/45 text-orange-200 shadow-lg shadow-orange-600/10"
+                : "bg-white/5 border-white/10 text-zinc-400 hover:text-white hover:bg-white/10");
+          }
+
+          var currentVal = isSearch ? state.searchQuery : state.urlInput;
+          var slot = document.getElementById("input-action-slot");
+          if (slot) {
+            if (currentVal) {
+              slot.innerHTML =
+                '<button type="button" onclick="window.RIP.clearMainInput()" class="p-1.5 hover:bg-white/10 text-zinc-400 hover:text-white rounded-lg transition cursor-pointer" title="' +
+                esc(tr("btnClear")) +
+                '">' +
+                '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M18 6 6 18M6 6l12 12"/></svg>' +
+                "</button>";
+            } else if (!isSearch) {
+              slot.innerHTML =
+                '<button type="button" onclick="window.RIP.pasteDemoUrl()" class="inline-flex items-center gap-1 px-2.5 py-1 bg-white/5 hover:bg-white/10 active:scale-95 text-xs font-semibold text-zinc-300 rounded-lg border border-white/10 transition cursor-pointer" title="' +
+                esc(tr("btnPasteTitle")) +
+                '">' +
+                '<svg class="w-3.5 h-3.5 text-orange-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/></svg>' +
+                "<span>" +
+                esc(tr("btnPaste")) +
+                "</span>" +
+                "</button>";
+            } else {
+              slot.innerHTML = "";
+            }
+          }
+
+          var submitLabel = document.getElementById("submit-btn-label");
+          var submitBtn = document.getElementById("main-submit-btn");
+          if (submitLabel) {
+            submitLabel.textContent = state.loading
+              ? tr("btnResolving")
+              : isSearch
+              ? tr("btnSearch")
+              : tr("btnResolve");
+          }
+          if (submitBtn) submitBtn.disabled = state.loading;
+
+          var errBox = document.getElementById("error-box");
+          if (errBox) {
+            if (state.errorKey) {
+              errBox.classList.remove("hidden");
+              errBox.innerHTML =
+                '<svg class="w-5 h-5 shrink-0 mt-0.5 text-red-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M12 8v4m0 4h.01"/></svg>' +
+                '<div><span class="font-semibold text-red-300">' +
+                esc(tr("errLabel")) +
+                "</span> " +
+                esc(tr(state.errorKey)) +
+                "</div>";
+            } else {
+              errBox.classList.add("hidden");
+              errBox.innerHTML = "";
+            }
+          }
+
+          // Nav & Footer Queue badges
+          var doneCount = state.queue.filter(function (q) {
+            return q.status === "completed";
+          }).length;
+          var navQ = document.getElementById("nav-queue-link");
+          var footQ = document.getElementById("footer-queue-status");
+          if (navQ) {
+            if (state.queue.length > 0) {
+              navQ.classList.remove("hidden");
+              navQ.textContent = tr("navQueue", { count: state.queue.length });
+            } else {
+              navQ.classList.add("hidden");
+            }
+          }
+          if (footQ) {
+            if (state.queue.length > 0) {
+              footQ.classList.remove("hidden");
+              footQ.innerHTML =
+                '<span class="w-1.5 h-1.5 bg-orange-500 rounded-full animate-ping"></span>' +
+                "<span>" +
+                esc(tr("footerQueue", { done: doneCount, total: state.queue.length })) +
+                "</span>";
+            } else {
+              footQ.classList.add("hidden");
+            }
+          }
+        }
+
+        // ------------------------------------------------------------
+        // Render Main Results (Loading / Search / Single / Playlist / Likes)
+        // ------------------------------------------------------------
+        function renderTrackRow(it, index, withCheckbox) {
+          var qState = getTrackQueueItem(it.id);
+          var isPlaying = state.player.track && state.player.track.id === it.id && state.player.playing;
+          var isCurrent = state.player.track && state.player.track.id === it.id;
+          var isChecked = !!state.selectedIds[it.id];
+
+          var statusSlot = "";
+          if (qState) {
+            if (qState.status === "waiting") {
+              statusSlot =
+                '<div class="flex items-center gap-1.5 bg-zinc-900 border border-white/5 px-3 py-1.5 rounded-xl">' +
+                '<span class="text-[10px] text-zinc-400 uppercase font-bold tracking-wider animate-pulse">' +
+                esc(tr("statusQueued")) +
+                "</span>" +
+                "</div>";
+            } else if (qState.status === "downloading") {
+              statusSlot =
+                '<div class="flex items-center gap-1.5 bg-orange-950/40 border border-orange-500/30 px-3 py-1.5 rounded-xl text-orange-400">' +
+                '<span class="w-3 h-3 border-2 border-orange-400/30 border-t-orange-400 rounded-full animate-spin"></span>' +
+                '<span class="text-[10px] font-mono font-bold">' +
+                qState.progress +
+                "%</span>" +
+                "</div>";
+            } else if (qState.status === "completed") {
+              statusSlot =
+                '<div class="flex items-center gap-1 bg-emerald-950/35 border border-emerald-500/30 px-3 py-1.5 rounded-xl text-emerald-400">' +
+                '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m5 13 4 4L19 7"/></svg>' +
+                '<span class="text-[10px] uppercase font-bold tracking-wider">' +
+                esc(tr("statusDone")) +
+                "</span>" +
+                "</div>";
+            }
+          } else {
+            statusSlot =
+              '<button type="button" onclick="window.RIP.openAltModal(\'' +
+              esc(it.title) +
+              "','" +
+              esc(it.author.name) +
+              '\')" class="p-2 bg-red-600/10 hover:bg-red-600/30 text-red-400 hover:text-red-200 rounded-xl transition cursor-pointer" title="' +
+              esc(tr("rowAltTitle")) +
+              '">' +
+              '<svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>' +
+              "</button>" +
+              '<button type="button" onclick="window.RIP.enqueueTrack(' +
+              it.id +
+              ')" class="py-2 px-3 bg-orange-600/20 hover:bg-orange-600 border border-orange-500/30 text-orange-300 hover:text-white rounded-xl transition flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider cursor-pointer shadow-sm" title="' +
+              esc(tr("rowQueueTitle")) +
+              '">' +
+              '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3"/></svg>' +
+              '<span class="hidden sm:inline">' +
+              esc(tr("rowQueueBtn")) +
+              "</span>" +
+              "</button>";
+          }
+
+          var checkboxHtml = withCheckbox
+            ? '<label class="flex items-center cursor-pointer shrink-0">' +
+              '<input type="checkbox" ' +
+              (isChecked ? "checked" : "") +
+              ' onchange="window.RIP.toggleTrackSelect(' +
+              it.id +
+              ')" class="w-4 h-4 rounded accent-orange-500 cursor-pointer" aria-label="' +
+              esc(tr("rowSelectAria", { title: it.title })) +
+              '" />' +
+              "</label>"
+            : "";
+
+          return (
+            '<div class="flex items-center gap-3 sm:gap-3.5 p-3 rounded-2xl border transition-all duration-200 group ' +
+            (isCurrent
+              ? "bg-orange-950/15 border-orange-500/30"
+              : "bg-zinc-950/35 hover:bg-zinc-950/75 border-white/5 hover:border-white/10") +
+            '">' +
+            checkboxHtml +
+            '<span class="w-5 text-center text-xs font-bold font-mono ' +
+            (isCurrent ? "text-orange-400" : "text-zinc-500") +
+            '">' +
+            (index + 1) +
+            "</span>" +
+            '<button type="button" onclick="window.RIP.playTrack(' +
+            it.id +
+            ')" class="shrink-0 relative w-11 h-11 rounded-xl overflow-hidden border border-white/10 group/thumb cursor-pointer" title="' +
+            esc(tr("rowPreviewTitle")) +
+            '">' +
+            '<img src="' +
+            it.thumbnail +
+            '" alt="' +
+            esc(it.title) +
+            '" class="w-full h-full object-cover" />' +
+            '<div class="absolute inset-0 flex items-center justify-center transition ' +
+            (isPlaying ? "bg-black/55 opacity-100" : "bg-black/45 opacity-0 group-hover/thumb:opacity-100") +
+            '">' +
+            (isPlaying
+              ? '<div class="flex items-end gap-0.5 h-4"><span class="w-1 bg-orange-400 rounded-full animate-eq1"></span><span class="w-1 bg-orange-500 rounded-full animate-eq2"></span><span class="w-1 bg-amber-300 rounded-full animate-eq3"></span></div>'
+              : '<svg class="w-4 h-4 text-white translate-x-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>') +
+            "</div>" +
+            "</button>" +
+            '<div class="flex-1 min-w-0">' +
+            '<div class="flex items-center gap-1.5">' +
+            '<button type="button" onclick="window.RIP.playTrack(' +
+            it.id +
+            ')" class="font-semibold text-sm truncate hover:text-orange-400 transition text-left cursor-pointer ' +
+            (isCurrent ? "text-orange-300" : "text-zinc-100") +
+            '">' +
+            esc(it.title) +
+            "</button>" +
+            (it.source === "youtube"
+              ? '<span class="hidden sm:inline-block text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-red-500/15 border border-red-500/30 text-red-400 shrink-0">YT</span>'
+              : "") +
+            "</div>" +
+            '<p class="text-xs text-zinc-400 truncate mt-0.5">' +
+            esc(it.author.name) +
+            " • " +
+            esc(it.genre) +
+            " • " +
+            formatDuration(it.duration) +
+            "</p>" +
+            "</div>" +
+            '<div class="flex items-center gap-1.5 sm:gap-2 shrink-0">' +
+            statusSlot +
+            "</div>" +
+            "</div>"
+          );
+        }
+
+        function renderResults() {
+          var root = document.getElementById("results-root");
+          if (!root) return;
+
+          if (state.loading) {
+            root.innerHTML =
+              '<div class="bg-white/5 backdrop-blur-md border border-white/10 rounded-3xl p-8 mb-8 flex flex-col items-center justify-center h-64 space-y-4 animate-fadeUp">' +
+              '<div class="w-12 h-12 border-4 border-orange-500/20 border-t-orange-500 rounded-full animate-spin"></div>' +
+              '<div class="text-center">' +
+              '<p class="font-semibold text-zinc-200">' +
+              esc(tr("loadingTitle")) +
+              "</p>" +
+              '<p class="text-xs text-zinc-500 mt-1">' +
+              esc(tr("loadingSub")) +
+              "</p>" +
+              "</div>" +
+              "</div>";
+            return;
+          }
+
+          // Search Mode View
+          if (state.mode === "search") {
+            var catalog = getFilteredCatalog();
+            var rows = catalog.length
+              ? catalog
+                  .map(function (it, idx) {
+                    return renderTrackRow(it, idx, false);
+                  })
+                  .join("")
+              : '<div class="py-12 text-center text-zinc-500 text-sm">' +
+                esc(tr("searchEmpty", { query: state.searchQuery })) +
+                "</div>";
+
+            root.innerHTML =
+              '<div class="bg-white/5 backdrop-blur-md border border-white/10 rounded-3xl p-6 mb-10 animate-fadeUp">' +
+              '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/5 pb-4 mb-4">' +
+              "<div>" +
+              '<h2 class="text-xs font-bold uppercase tracking-widest text-zinc-300 font-display flex items-center gap-2">' +
+              '<span class="w-2 h-2 rounded-full bg-orange-500"></span>' +
+              "<span>" +
+              esc(tr("searchHeading", { count: catalog.length })) +
+              "</span>" +
+              "</h2>" +
+              '<p class="text-xs text-zinc-500 mt-0.5">' +
+              esc(tr("searchSub")) +
+              "</p>" +
+              "</div>" +
+              '<div class="flex items-center gap-1.5">' +
+              ["all", "soundcloud", "youtube"]
+                .map(function (src) {
+                  var label = src === "all" ? tr("filterAll") : src === "soundcloud" ? "SoundCloud" : "YouTube";
+                  var active = state.searchSourceFilter === src;
+                  var cls = active
+                    ? src === "youtube"
+                      ? "bg-red-600 text-white"
+                      : "bg-orange-600 text-white"
+                    : "bg-white/5 text-zinc-400 hover:text-white";
+                  return (
+                    '<button type="button" onclick="window.RIP.setSearchSource(\'' +
+                    src +
+                    '\')" class="px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ' +
+                    cls +
+                    '">' +
+                    esc(label) +
+                    "</button>"
+                  );
+                })
+                .join("") +
+              "</div>" +
+              "</div>" +
+              '<div class="space-y-2.5">' +
+              rows +
+              "</div>" +
+              "</div>";
+            return;
+          }
+
+          if (!state.result) {
+            root.innerHTML = "";
+            return;
+          }
+
+          // Single Track View
+          if (state.result.type === "track" && state.result.track) {
+            var trk = state.result.track;
+            var qState = getTrackQueueItem(trk.id);
+            var isPlaying = state.player.track && state.player.track.id === trk.id && state.player.playing;
+
+            var dlBtnClass =
+              qState && qState.status === "downloading"
+                ? "bg-orange-700/80 text-white cursor-wait"
+                : qState && qState.status === "completed"
+                ? "bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30 active:scale-95"
+                : "bg-orange-600 hover:bg-orange-500 active:scale-95 text-white shadow-orange-600/30";
+
+            var dlBtnContent =
+              qState && qState.status === "downloading"
+                ? '<span class="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin"></span><span>' +
+                  esc(tr("singleBtnWorking", { pct: qState.progress })) +
+                  "</span>"
+                : qState && qState.status === "waiting"
+                ? '<span class="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin"></span><span>' +
+                  esc(tr("singleBtnQueued")) +
+                  "</span>"
+                : qState && qState.status === "completed"
+                ? '<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m5 13 4 4L19 7"/></svg><span>' +
+                  esc(tr("singleBtnDone")) +
+                  "</span>"
+                : '<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3"/></svg><span>' +
+                  esc(tr("singleBtnIdle")) +
+                  "</span>";
+
+            root.innerHTML =
+              '<div class="w-full grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10 animate-fadeUp">' +
+              '<div class="lg:col-span-2 bg-white/5 backdrop-blur-md rounded-3xl border border-white/10 p-6 flex flex-col sm:flex-row gap-6 relative group overflow-hidden">' +
+              '<div class="absolute top-0 right-0 w-32 h-32 bg-orange-500/10 rounded-full blur-2xl pointer-events-none"></div>' +
+              '<button type="button" onclick="window.RIP.playTrack(' +
+              trk.id +
+              ')" class="w-36 h-36 shrink-0 bg-zinc-800 rounded-2xl overflow-hidden relative group/artwork flex items-center justify-center mx-auto sm:mx-0 shadow-xl border border-white/10 cursor-pointer" title="' +
+              esc(tr("rowPreviewTitle")) +
+              '">' +
+              '<img src="' +
+              trk.thumbnail +
+              '" alt="' +
+              esc(trk.title) +
+              '" class="w-full h-full object-cover transition-transform duration-500 group-hover/artwork:scale-105" />' +
+              '<div class="absolute inset-0 bg-black/45 ' +
+              (isPlaying ? "opacity-100" : "opacity-0 group-hover/artwork:opacity-100") +
+              ' transition-opacity flex flex-col items-center justify-center gap-1 text-[11px] text-white font-bold">' +
+              (isPlaying
+                ? '<div class="flex items-end gap-1 h-5"><span class="w-1.5 bg-orange-400 rounded-full animate-eq1"></span><span class="w-1.5 bg-orange-500 rounded-full animate-eq2"></span><span class="w-1.5 bg-amber-300 rounded-full animate-eq3"></span></div><span>' +
+                  esc(tr("singlePause")) +
+                  "</span>"
+                : '<svg class="w-7 h-7 text-orange-400" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>' +
+                  esc(tr("singlePreview")) +
+                  "</span>") +
+              "</div>" +
+              '<div class="absolute bottom-2 left-2 right-2 h-1 bg-black/60 rounded-full overflow-hidden"><div class="h-full w-4/5 bg-orange-500 shadow-[0_0_8px_#f97316]"></div></div>' +
+              "</button>" +
+              '<div class="flex-1 flex flex-col justify-between text-center sm:text-left">' +
+              "<div>" +
+              '<div class="flex justify-between items-center mb-1">' +
+              '<span class="text-[10px] font-bold uppercase tracking-wider text-orange-500">' +
+              esc(tr("singleResolved")) +
+              "</span>" +
+              '<span class="text-[10px] text-zinc-500 font-mono">' +
+              esc(tr("singleMetaReady")) +
+              "</span>" +
+              "</div>" +
+              '<h2 class="text-xl sm:text-2xl font-bold tracking-tight text-white mb-1">' +
+              esc(trk.title) +
+              "</h2>" +
+              '<p class="text-sm text-zinc-400 mb-4 font-medium">' +
+              esc(trk.author.name) +
+              " • " +
+              esc(trk.genre) +
+              "</p>" +
+              "</div>" +
+              '<div class="flex flex-wrap justify-center sm:justify-start gap-2 mb-4">' +
+              '<div class="px-3 py-1 bg-zinc-900/70 rounded-full text-[10px] font-bold uppercase border border-white/5 text-zinc-300 font-mono">' +
+              formatDuration(trk.duration) +
+              "</div>" +
+              '<div class="px-3 py-1 bg-zinc-900/70 rounded-full text-[10px] font-bold uppercase border border-white/5 text-zinc-300">' +
+              esc(tr("singlePlays", { count: formatCount(trk.playCount) })) +
+              "</div>" +
+              '<div class="px-3 py-1 bg-orange-950/25 rounded-full text-[10px] font-bold uppercase border border-orange-500/20 text-orange-400">' +
+              esc(tr("singleLikes", { count: formatCount(trk.likesCount) })) +
+              "</div>" +
+              "</div>" +
+              '<div class="flex flex-wrap gap-2">' +
+              '<button type="button" onclick="window.RIP.enqueueTrack(' +
+              trk.id +
+              ')" class="flex-1 min-w-[160px] py-3.5 px-4 font-bold rounded-xl shadow-lg transition-all text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer ' +
+              dlBtnClass +
+              '">' +
+              dlBtnContent +
+              "</button>" +
+              '<button type="button" onclick="window.RIP.openAltModal(\'' +
+              esc(trk.title) +
+              "','" +
+              esc(trk.author.name) +
+              '\')" class="py-3 px-3.5 bg-red-600/15 hover:bg-red-600/25 border border-red-500/30 text-red-300 font-bold rounded-xl transition-all text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer">' +
+              '<svg class="w-4 h-4 text-red-500" fill="currentColor" viewBox="0 0 24 24"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>' +
+              '<span class="hidden sm:inline">YouTube</span>' +
+              "</button>" +
+              '<button type="button" onclick="window.RIP.playTrack(' +
+              trk.id +
+              ')" class="px-3.5 py-3 bg-zinc-900/80 hover:bg-zinc-800 border border-white/10 hover:border-orange-500/35 text-zinc-300 hover:text-orange-300 rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer text-xs font-semibold">' +
+              esc(isPlaying ? tr("singlePause") : tr("singlePreview")) +
+              "</button>" +
+              "</div>" +
+              '<div class="mt-3.5 p-3 rounded-2xl border border-amber-500/20 bg-amber-500/5 hover:bg-amber-500/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 transition">' +
+              '<span class="text-xs text-amber-200/90 font-medium">' +
+              esc(tr("singleAltBanner")) +
+              "</span>" +
+              '<button type="button" onclick="window.RIP.openAltModal(\'' +
+              esc(trk.title) +
+              "','" +
+              esc(trk.author.name) +
+              '\')" class="px-3.5 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 hover:text-white text-xs font-bold rounded-xl transition cursor-pointer shrink-0">' +
+              esc(tr("singleAltBtn")) +
+              "</button>" +
+              "</div>" +
+              "</div>" +
+              "</div>" +
+              // Audio Pipeline card
+              '<div class="bg-white/5 backdrop-blur-md rounded-3xl border border-white/10 p-6 flex flex-col justify-between">' +
+              "<div>" +
+              '<h3 class="text-xs font-bold uppercase tracking-widest text-zinc-400 mb-4 flex items-center justify-between">' +
+              "<span>" +
+              esc(tr("engineCardTitle")) +
+              "</span>" +
+              '<span class="text-[9px] font-mono bg-green-500/10 border border-green-500/30 text-green-400 px-2 py-0.5 rounded-full uppercase">320 kbps</span>' +
+              "</h3>" +
+              '<div class="space-y-2.5">' +
+              '<div class="flex items-center justify-between text-xs p-3 rounded-xl bg-orange-500/10 border border-orange-500/20">' +
+              '<div><span class="text-zinc-100 font-semibold block">FFmpeg HLS → MP3</span><span class="text-[10px] text-zinc-400">' +
+              esc(tr("engineRow1Sub")) +
+              "</span></div>" +
+              '<span class="text-orange-400 text-xs font-bold font-mono">HQ</span>' +
+              "</div>" +
+              '<div class="flex items-center justify-between text-xs p-3 rounded-xl bg-red-500/10 border border-red-500/20">' +
+              '<div><span class="text-zinc-100 font-semibold block">YouTube Fallback</span><span class="text-[10px] text-zinc-400">' +
+              esc(tr("engineRow2Sub")) +
+              "</span></div>" +
+              '<span class="text-red-400 text-xs font-bold font-mono">Auto</span>' +
+              "</div>" +
+              "</div>" +
+              "</div>" +
+              '<div class="mt-4 pt-3 border-t border-white/5">' +
+              '<button type="button" onclick="window.RIP.openAltModal(\'' +
+              esc(trk.title) +
+              "','" +
+              esc(trk.author.name) +
+              '\')" class="w-full py-2.5 px-3 bg-zinc-900/80 hover:bg-zinc-800 border border-white/10 rounded-xl text-xs font-semibold text-zinc-300 hover:text-white flex items-center justify-center gap-2 transition cursor-pointer">' +
+              "<span>" +
+              esc(tr("engineOpenAlt")) +
+              "</span>" +
+              "</button>" +
+              "</div>" +
+              "</div>" +
+              "</div>";
+            return;
+          }
+
+          // Playlist or Likes View (with checkboxes, batch MP3 queue & ZIP archive)
+          var isLikes = state.result.type === "likes";
+          var tracks = getActiveTrackList();
+          var selectedCount = getSelectedTracks().length;
+          var allSelected = tracks.length > 0 && selectedCount === tracks.length;
+          var leftTitle = isLikes ? state.result.user.name : state.result.playlist.title;
+          var leftTag = isLikes ? tr("listTagLikes") : state.result.playlist.genre;
+          var leftBadge = isLikes ? tr("listBadgeLikes") : tr("listBadgePlaylist");
+          var leftThumb = isLikes ? state.result.user.avatarURL : state.result.playlist.thumbnail;
+          var leftSub = isLikes
+            ? "@" + state.result.user.username
+            : tr("listAuthorPrefix", { name: state.result.playlist.author.name });
+          var leftDesc = isLikes ? tr("likesDesc") : tr("playlistDesc");
+
+          var trackRowsHtml = tracks
+            .map(function (it, idx) {
+              return renderTrackRow(it, idx, true);
+            })
+            .join("");
+
+          root.innerHTML =
+            '<div class="w-full grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10 animate-fadeUp">' +
+            // Left summary card
+            '<div class="lg:col-span-1 bg-white/5 backdrop-blur-md border border-white/10 rounded-3xl p-6 flex flex-col justify-between h-fit relative overflow-hidden">' +
+            '<div class="absolute top-0 right-0 w-32 h-32 ' +
+            (isLikes ? "bg-indigo-500/15" : "bg-orange-500/15") +
+            ' rounded-full blur-3xl pointer-events-none"></div>' +
+            '<div class="space-y-4">' +
+            '<div class="w-full aspect-square bg-zinc-800 rounded-2xl overflow-hidden shadow-2xl relative border border-white/10">' +
+            '<img src="' +
+            leftThumb +
+            '" alt="' +
+            esc(leftTitle) +
+            '" class="w-full h-full object-cover" />' +
+            '<div class="absolute top-3 right-3 px-2.5 py-1 rounded-full text-[10px] font-mono tracking-wider font-bold uppercase select-none ' +
+            (isLikes
+              ? "bg-indigo-600/90 border border-indigo-400/40 text-indigo-100"
+              : "bg-black/80 border border-white/10 text-orange-400") +
+            '">' +
+            esc(leftBadge) +
+            "</div>" +
+            "</div>" +
+            "<div>" +
+            '<span class="text-[10px] font-bold uppercase tracking-widest ' +
+            (isLikes ? "text-indigo-400" : "text-orange-500") +
+            '">' +
+            esc(leftTag) +
+            "</span>" +
+            '<h2 class="text-2xl font-bold tracking-tight text-white mt-1 leading-tight">' +
+            esc(leftTitle) +
+            "</h2>" +
+            '<p class="text-sm text-zinc-400 font-medium mt-1 ' +
+            (isLikes ? "font-mono text-xs" : "") +
+            '">' +
+            esc(leftSub) +
+            "</p>" +
+            '<p class="text-xs text-zinc-500 mt-2 leading-relaxed">' +
+            esc(leftDesc) +
+            "</p>" +
+            "</div>" +
+            '<div class="flex gap-4 items-center bg-zinc-950/50 p-3 rounded-xl border border-white/5">' +
+            '<div class="text-center flex-1"><span class="block text-lg font-bold text-white tracking-tight">' +
+            tracks.length +
+            '</span><span class="text-[10px] uppercase font-bold text-zinc-500 tracking-wider">' +
+            esc(tr("listStatTracks")) +
+            "</span></div>" +
+            '<div class="w-px h-8 bg-white/5"></div>' +
+            '<div class="text-center flex-1"><span class="block text-lg font-bold ' +
+            (isLikes ? "text-indigo-400" : "text-orange-400") +
+            ' font-mono">' +
+            (isLikes ? "V2" : "320K") +
+            '</span><span class="text-[10px] uppercase font-bold text-zinc-500 tracking-wider">' +
+            (isLikes ? "API" : "MP3 HQ") +
+            "</span></div>" +
+            "</div>" +
+            "</div>" +
+            '<div class="mt-6 space-y-2.5">' +
+            '<button type="button" onclick="window.RIP.enqueueSelectedBatch()" class="w-full py-3.5 px-4 text-white font-extrabold rounded-xl shadow-lg active:scale-[0.98] transition-all text-xs tracking-widest uppercase flex items-center justify-center gap-2 cursor-pointer ' +
+            (isLikes
+              ? "bg-gradient-to-r from-indigo-700 to-indigo-500 hover:from-indigo-600 hover:to-indigo-400 shadow-indigo-600/20"
+              : "bg-gradient-to-r from-orange-600 to-orange-500 hover:from-orange-500 hover:to-orange-400 shadow-orange-600/20") +
+            '">' +
+            '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3"/></svg>' +
+            "<span>" +
+            esc(tr("listBtnBatch", { count: selectedCount })) +
+            "</span>" +
+            "</button>" +
+            '<button type="button" onclick="window.RIP.startZipDownload()" class="w-full py-3 px-4 bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 hover:border-orange-500/40 text-zinc-200 hover:text-white font-bold rounded-xl transition text-xs tracking-wider uppercase flex items-center justify-center gap-2 cursor-pointer">' +
+            '<svg class="w-4 h-4 text-orange-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 8v13H3V8m18-5H3v5h18V3zm-9 9v6m-3-3 3 3 3-3"/></svg>' +
+            "<span>" +
+            esc(tr("listBtnZip", { count: selectedCount })) +
+            "</span>" +
+            "</button>" +
+            "</div>" +
+            "</div>" +
+            // Right tracks panel
+            '<div class="lg:col-span-2 bg-white/5 backdrop-blur-md border border-white/10 rounded-3xl p-6">' +
+            '<div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/5 pb-3.5 mb-4">' +
+            '<h3 class="text-xs font-bold uppercase tracking-widest text-zinc-300 font-display flex items-center gap-2">' +
+            '<span class="w-2 h-2 rounded-full ' +
+            (isLikes ? "bg-rose-500" : "bg-orange-500") +
+            '"></span>' +
+            "<span>" +
+            esc(isLikes ? tr("listHeaderLikes") : tr("listHeaderPlaylist")) +
+            "</span>" +
+            "</h3>" +
+            '<div class="flex items-center gap-3 text-xs">' +
+            '<span class="text-[11px] font-mono text-zinc-400">' +
+            esc(tr("listSelected")) +
+            ' <strong class="text-white">' +
+            selectedCount +
+            "</strong> / " +
+            tracks.length +
+            "</span>" +
+            '<button type="button" onclick="window.RIP.toggleSelectAll()" class="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-zinc-300 hover:text-white transition cursor-pointer">' +
+            esc(allSelected ? tr("listDeselectAll") : tr("listSelectAll")) +
+            "</button>" +
+            "</div>" +
+            "</div>" +
+            '<div class="max-h-[520px] overflow-y-auto space-y-2.5 pr-1 custom-scrollbar">' +
+            trackRowsHtml +
+            "</div>" +
+            "</div>" +
+            "</div>";
+        }
+
+        // ------------------------------------------------------------
+        // Render Queue Section
+        // ------------------------------------------------------------
+        function renderQueue() {
+          var root = document.getElementById("queue-root");
+          if (!root) return;
+          if (!state.queue.length) {
+            root.innerHTML = "";
+            return;
+          }
+
+          var doneCount = state.queue.filter(function (q) {
+            return q.status === "completed";
+          }).length;
+          var pctTotal = Math.round((doneCount / state.queue.length) * 100);
+
+          var itemsHtml = state.queue
+            .map(function (item, idx) {
+              var rightHtml = "";
+              if (item.status === "waiting") {
+                rightHtml =
+                  '<span class="text-zinc-500 text-[10px] font-bold uppercase tracking-wider">' +
+                  esc(tr("statusQueued")) +
+                  "</span>";
+              } else if (item.status === "downloading") {
+                rightHtml =
+                  '<div class="flex items-center gap-2.5">' +
+                  '<span class="hidden sm:inline text-[10px] font-mono text-zinc-400">' +
+                  formatMB(item.bytesDownloaded) +
+                  " / " +
+                  formatMB(item.totalBytes) +
+                  "</span>" +
+                  '<span class="text-[10px] text-orange-400 font-mono font-bold">' +
+                  item.progress +
+                  "%</span>" +
+                  '<div class="w-16 bg-zinc-900 h-1.5 rounded-full overflow-hidden border border-white/5">' +
+                  '<div class="bg-orange-500 h-full transition-all duration-200" style="width:' +
+                  item.progress +
+                  '%"></div>' +
+                  "</div>" +
+                  "</div>";
+              } else if (item.status === "completed") {
+                rightHtml =
+                  '<div class="flex items-center gap-2">' +
+                  '<button type="button" onclick="window.RIP.openAltModal(\'' +
+                  esc(item.title) +
+                  "','" +
+                  esc(item.artist) +
+                  '\')" class="px-2 py-0.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-[9px] font-bold uppercase rounded-lg border border-amber-500/25 transition cursor-pointer">' +
+                  esc(tr("btnVariants")) +
+                  "</button>" +
+                  (item.fallbackUsed
+                    ? '<span class="hidden sm:inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/30 text-red-300 uppercase">YouTube</span>'
+                    : '<span class="hidden sm:inline-flex text-[9px] font-mono px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-zinc-400">320k</span>') +
+                  '<span class="text-emerald-400 text-[10px] font-extrabold uppercase tracking-wider">' +
+                  esc(tr("statusDone")) +
+                  "</span>" +
+                  "</div>";
+              }
+
+              return (
+                '<div class="flex items-center justify-between gap-4 p-3 rounded-xl border transition-all ' +
+                (item.status === "downloading" ? "bg-orange-950/15 border-orange-500/35" : "bg-zinc-950/30 border-white/5") +
+                '">' +
+                '<div class="flex-1 min-w-0">' +
+                '<div class="flex items-center gap-2">' +
+                '<span class="text-[10px] font-mono text-zinc-500">#' +
+                (idx + 1) +
+                "</span>" +
+                '<p class="font-semibold text-zinc-200 text-xs truncate">' +
+                esc(item.title) +
+                "</p>" +
+                "</div>" +
+                '<p class="text-[10px] text-zinc-500 truncate mt-0.5">' +
+                esc(item.artist) +
+                "</p>" +
+                "</div>" +
+                '<div class="flex items-center gap-3 shrink-0">' +
+                rightHtml +
+                '<button type="button" onclick="window.RIP.removeQueueItem(\'' +
+                esc(item.id) +
+                '\')" class="p-1 hover:bg-white/5 rounded text-zinc-500 hover:text-white transition cursor-pointer" title="' +
+                esc(tr("queueRemove")) +
+                '">' +
+                '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M18 6 6 18M6 6l12 12"/></svg>' +
+                "</button>" +
+                "</div>" +
+                "</div>"
+              );
+            })
+            .join("");
+
+          root.innerHTML =
+            '<section id="queue-section" class="bg-white/5 border border-white/10 rounded-3xl p-6 mb-10 relative overflow-hidden animate-fadeUp">' +
+            '<div class="absolute top-0 right-0 w-32 h-32 bg-orange-600/5 rounded-full blur-2xl pointer-events-none"></div>' +
+            '<div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-white/5 pb-4 mb-4">' +
+            "<div>" +
+            '<h3 class="text-sm font-bold uppercase tracking-wider text-zinc-200 flex items-center gap-2">' +
+            '<span class="w-2.5 h-2.5 bg-orange-500 rounded-full ' +
+            (state.queueActive ? "animate-ping" : "") +
+            ' shrink-0"></span>' +
+            "<span>" +
+            esc(tr("queueTitle", { done: doneCount, total: state.queue.length })) +
+            "</span>" +
+            "</h3>" +
+            '<p class="text-xs text-zinc-500 mt-0.5">' +
+            esc(tr("queueSubtitle")) +
+            "</p>" +
+            "</div>" +
+            '<div class="flex items-center gap-2 shrink-0">' +
+            '<button type="button" onclick="window.RIP.toggleQueueActive()" class="px-4 py-2 text-xs font-extrabold tracking-wider uppercase rounded-xl transition cursor-pointer ' +
+            (state.queueActive
+              ? "bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-white/10"
+              : "bg-orange-600 hover:bg-orange-500 text-white") +
+            '">' +
+            esc(state.queueActive ? tr("queuePause") : tr("queueStart")) +
+            "</button>" +
+            '<button type="button" onclick="window.RIP.clearQueue()" class="p-2 hover:bg-red-500/10 text-zinc-500 hover:text-red-400 rounded-xl transition border border-white/5 hover:border-red-500/20 cursor-pointer" title="' +
+            esc(tr("queueClear")) +
+            '">' +
+            '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 6h18m-2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>' +
+            "</button>" +
+            "</div>" +
+            "</div>" +
+            '<div class="w-full bg-zinc-900/60 rounded-full h-2 mb-5 border border-white/5 overflow-hidden">' +
+            '<div class="bg-orange-500 h-full shadow-[0_0_8px_#f97316] transition-all duration-300" style="width:' +
+            pctTotal +
+            '%"></div>' +
+            "</div>" +
+            '<div class="max-h-[300px] overflow-y-auto space-y-2 pr-1 custom-scrollbar">' +
+            itemsHtml +
+            "</div>" +
+            "</section>";
+        }
+
+        // ------------------------------------------------------------
+        // Render History Section
+        // ------------------------------------------------------------
+        function renderHistory() {
+          var root = document.getElementById("history-root");
+          if (!root) return;
+          if (!state.history.length) {
+            root.innerHTML = "";
+            return;
+          }
+
+          var cards = state.history
+            .map(function (item, idx) {
+              var disp = formatHistoryDisplay(item);
+              return (
+                '<div onclick="window.RIP.selectHistoryItem(' +
+                idx +
+                ')" class="bg-white/5 hover:bg-white/10 border border-white/5 hover:border-white/15 rounded-2xl p-4 flex gap-4 items-center cursor-pointer transition group relative overflow-hidden">' +
+                '<img src="' +
+                item.thumbnail +
+                '" alt="' +
+                esc(disp.title) +
+                '" class="w-12 h-12 rounded-xl border border-white/10 object-cover shrink-0" />' +
+                '<div class="flex-1 min-w-0 pr-8">' +
+                '<p class="font-semibold text-zinc-100 text-sm truncate group-hover:text-orange-400 transition">' +
+                esc(disp.title) +
+                "</p>" +
+                '<p class="text-[11px] text-zinc-400 truncate mt-0.5 font-medium">' +
+                esc(disp.sub) +
+                "</p>" +
+                "</div>" +
+                '<button type="button" onclick="event.stopPropagation(); window.RIP.clearHistoryItem(' +
+                idx +
+                ')" class="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 opacity-30 group-hover:opacity-100 hover:bg-white/10 text-zinc-400 hover:text-red-400 rounded-lg transition cursor-pointer" title="' +
+                esc(tr("historyRemove")) +
+                '">' +
+                '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 6h18m-2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>' +
+                "</button>" +
+                "</div>"
+              );
+            })
+            .join("");
+
+          root.innerHTML =
+            '<section id="history-section" class="space-y-4 mt-4">' +
+            '<div class="flex justify-between items-center px-1">' +
+            '<h3 class="text-xs font-bold uppercase tracking-widest text-zinc-400 font-display flex items-center gap-2">' +
+            "<span>" +
+            esc(tr("historyTitle")) +
+            "</span>" +
+            '<span class="w-5 h-5 rounded-full bg-white/5 border border-white/10 text-[10px] font-bold text-orange-400 flex items-center justify-center font-mono">' +
+            state.history.length +
+            "</span>" +
+            "</h3>" +
+            '<button type="button" onclick="window.RIP.clearAllHistory()" class="text-zinc-500 hover:text-red-400 text-xs transition flex items-center gap-1.5 cursor-pointer font-medium uppercase tracking-wider">' +
+            "<span>" +
+            esc(tr("historyClear")) +
+            "</span>" +
+            "</button>" +
+            "</div>" +
+            '<div class="grid grid-cols-1 md:grid-cols-2 gap-3">' +
+            cards +
+            "</div>" +
+            "</section>";
+        }
+
+        // ------------------------------------------------------------
+        // Presets & Query Params (?demo=... / ?view=... / ?tab=... / ?lang=en|ru)
+        // ------------------------------------------------------------
+        function loadPreset(preset, instant) {
+          closeAltModal();
+          closeZipBanner();
+          if (preset === "single" || preset === "track") {
+            resolveUrl(TRACKS[1].url, !!instant);
+          } else if (preset === "youtube") {
+            resolveUrl(TRACKS[2].url, !!instant);
+          } else if (preset === "likes") {
+            resolveUrl(DEMO_LIKES.user.permalink_url, !!instant);
+          } else if (preset === "search") {
+            state.searchQuery = "Synthwave";
+            state.searchSourceFilter = "all";
+            setMode("search");
+          } else if (preset === "queue") {
+            resolveUrl(TRACKS[1].url, true);
+            state.queue = [
+              {
+                id: "demo-q-1",
+                trackId: 101,
+                title: TRACKS[0].title,
+                artist: TRACKS[0].author.name,
+                url: TRACKS[0].url,
+                status: "completed",
+                progress: 100,
+                bytesDownloaded: TRACKS[0].sizeBytes,
+                totalBytes: TRACKS[0].sizeBytes,
+                source: "soundcloud",
+                fallbackUsed: false,
+              },
+              {
+                id: "demo-q-2",
+                trackId: 102,
+                title: TRACKS[1].title,
+                artist: TRACKS[1].author.name,
+                url: TRACKS[1].url,
+                status: "completed",
+                progress: 100,
+                bytesDownloaded: TRACKS[1].sizeBytes,
+                totalBytes: TRACKS[1].sizeBytes,
+                source: "soundcloud",
+                fallbackUsed: true,
+              },
+              {
+                id: "demo-q-3",
+                trackId: 103,
+                title: TRACKS[2].title,
+                artist: TRACKS[2].author.name,
+                url: TRACKS[2].url,
+                status: "downloading",
+                progress: 62,
+                bytesDownloaded: Math.round(TRACKS[2].sizeBytes * 0.62),
+                totalBytes: TRACKS[2].sizeBytes,
+                source: "youtube",
+                fallbackUsed: true,
+              },
+              {
+                id: "demo-q-4",
+                trackId: 104,
+                title: TRACKS[3].title,
+                artist: TRACKS[3].author.name,
+                url: TRACKS[3].url,
+                status: "waiting",
+                progress: 0,
+                bytesDownloaded: 0,
+                totalBytes: TRACKS[3].sizeBytes,
+                source: "soundcloud",
+                fallbackUsed: false,
+              },
+            ];
+            state.queueActive = false;
+            renderChrome();
+            renderResults();
+            renderQueue();
+          } else if (preset === "alternatives") {
+            resolveUrl(TRACKS[1].url, true);
+            openAltModal(TRACKS[1].title, TRACKS[1].author.name, true);
+          } else if (preset === "zip") {
+            resolveUrl(DEMO_PLAYLIST.url, true);
+            state.zipJob = {
+              active: false,
+              completed: true,
+              progress: 100,
+              stageKey: "zipStageReady",
+              stageIdx: DEMO_PLAYLIST.tracks.length,
+              currentTrack: DEMO_PLAYLIST.tracks[DEMO_PLAYLIST.tracks.length - 1].title,
+              doneCount: DEMO_PLAYLIST.tracks.length,
+              total: DEMO_PLAYLIST.tracks.length,
+              filename: "Midnight_Signal_Synthwave_Mix_6_tracks.zip",
+              sizeMB: "63.2",
+            };
+            renderZipBanner();
+          } else if (preset === "empty" || preset === "home") {
+            state.mode = "url";
+            state.urlInput = "";
+            state.result = null;
+            var inp = document.getElementById("main-input");
+            if (inp) {
+              inp.value = "";
+              inp.placeholder = tr("placeholderUrl");
+            }
+            renderChrome();
+            renderResults();
+          } else {
+            // Default: rich resolved playlist
+            resolveUrl(DEMO_PLAYLIST.url, !!instant);
+          }
+        }
+
+        // ------------------------------------------------------------
+        // Expose Public API for inline handlers
+        // ------------------------------------------------------------
+        window.RIP = {
+          setLang: setLang,
+          setMode: setMode,
+          handleMainSubmit: handleMainSubmit,
+          handleInputChange: handleInputChange,
+          clearMainInput: clearMainInput,
+          pasteDemoUrl: pasteDemoUrl,
+          loadPreset: function (p) {
+            loadPreset(p, false);
+          },
+          setSearchSource: function (src) {
+            state.searchSourceFilter = src;
+            renderResults();
+          },
+          toggleTrackSelect: toggleTrackSelect,
+          toggleSelectAll: toggleSelectAll,
+          enqueueTrack: enqueueTrack,
+          enqueueSelectedBatch: enqueueSelectedBatch,
+          enqueueCurrentPlayerTrack: function () {
+            if (state.player.track) enqueueTrack(state.player.track.id);
+          },
+          toggleQueueActive: toggleQueueActive,
+          removeQueueItem: removeQueueItem,
+          clearQueue: clearQueue,
+          startZipDownload: startZipDownload,
+          closeZipBanner: closeZipBanner,
+          playTrack: playTrack,
+          togglePlay: togglePlay,
+          nextTrack: nextTrack,
+          prevTrack: prevTrack,
+          seekAudio: seekAudio,
+          setVolume: setVolume,
+          toggleMute: toggleMute,
+          openAltModal: function (title, artist) {
+            openAltModal(title, artist, false);
+          },
+          openAltFromToast: function () {
+            var trk = state.toast && state.toast.track;
+            closeToast();
+            if (trk) openAltModal(trk.title, trk.author.name, false);
+          },
+          closeAltModal: closeAltModal,
+          searchAltModal: searchAltModal,
+          refineAltTag: function (tag) {
+            var base = state.altModal.track
+              ? (state.altModal.track.artist ? state.altModal.track.artist + " " : "") + state.altModal.track.title
+              : state.altModal.query;
+            searchAltModal((base + " " + tag).trim());
+          },
+          setAltFilter: setAltFilter,
+          downloadAltItem: downloadAltItem,
+          closeToast: closeToast,
+          selectHistoryItem: function (idx) {
+            var item = state.history[idx];
+            if (item && item.url) resolveUrl(item.url, false);
+          },
+          clearHistoryItem: clearHistoryItem,
+          clearAllHistory: clearAllHistory,
+        };
+
+        // ------------------------------------------------------------
+        // Bootstrap
+        // ------------------------------------------------------------
+        var params = new URLSearchParams(window.location.search);
+        var urlLang = (params.get("lang") || "").toLowerCase();
+        state.lang = urlLang === "ru" ? "ru" : "en";
+
+        loadHistory();
+        renderStaticI18n();
+        renderHistory();
+        renderPlayer();
+
+        var initialDemo = (params.get("demo") || params.get("view") || params.get("tab") || "playlist").toLowerCase();
+        loadPreset(initialDemo, true);
+      })();
+    </script>
+  </body>
+</html>
